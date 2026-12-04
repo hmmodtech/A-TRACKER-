@@ -1,0 +1,17 @@
+{
+  "name": "A-Tracker \u2014 SOS Gaza Security Assets",
+  "short_name": "A-Tracker",
+  "description": "Security Fixed Assets Management, Monthly Inspection & GIS Platform \u2014 SOS Children's Villages Palestine (Gaza)",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#080b10",
+  "theme_color": "#0a0e14",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%23080b10'/%3E%3Crect x='10' y='10' width='172' height='172' rx='28' fill='none' stroke='%2300f0ff' stroke-width='6'/%3E%3Ctext x='96' y='118' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='84' fill='%2300f0ff'%3EA%3C/text%3E%3Ccircle cx='144' cy='52' r='12' fill='%2339ff14'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
