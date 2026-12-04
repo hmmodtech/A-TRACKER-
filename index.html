@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
   <title>A-Tracker | SOS Gaza Security Fixed Assets</title>
   <link rel="manifest" href="manifest.json">
@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Global Toast Container -->
+  <!-- Global Toast Container (Top-right on desktop, top-center banner on mobile) -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <!-- Global Loading Overlay -->
@@ -19,16 +19,22 @@
     <div id="loadingText" class="loading-text">Synchronizing with A-Tracker Server...</div>
   </div>
 
+  <!-- Sidebar Mobile Backdrop -->
+  <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
   <!-- ==================== LOGIN SCREEN ==================== -->
   <section id="loginView" class="login-screen">
     <div class="cyber-grid-bg"></div>
     <div class="login-card glass-panel">
-      <div class="brand-lockup">
-        <div class="brand-badge">A</div>
-        <div>
-          <h1 class="brand-title">A-TRACKER</h1>
-          <p class="brand-sub">SOS Children's Villages Palestine — Gaza Security Assets</p>
+      <div class="login-top-row">
+        <div class="brand-lockup">
+          <div class="brand-badge">A</div>
+          <div>
+            <h1 class="brand-title">A-TRACKER</h1>
+            <p class="brand-sub">SOS Children's Villages Palestine — Gaza Security Assets</p>
+          </div>
         </div>
+        <button type="button" id="loginThemeToggleBtn" class="icon-btn" title="Toggle Light / Dark Mode">&#9788;</button>
       </div>
 
       <form id="loginForm" class="form-stack" autocomplete="off">
@@ -58,7 +64,7 @@
 
       <div class="login-meta">
         <span>Encrypted Session (HMAC-SHA256)</span>
-        <span>v1.0.0</span>
+        <span>v1.1.0</span>
       </div>
       <footer class="app-footer login-footer" data-footer-text>
         Developed by SOS Safety &amp; Security Officer — Ahmad Abu Jami | 2026
@@ -68,42 +74,54 @@
 
   <!-- ==================== MAIN APP SHELL ==================== -->
   <div id="appShell" class="app-shell hidden">
-    <!-- Top HUD Bar -->
+    <!-- Responsive Top HUD Bar -->
     <header class="topbar">
       <div class="topbar-left">
         <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Toggle Menu">&#9776;</button>
-        <div class="brand-inline">
-          <span class="brand-dot"></span>
-          <span id="hdrAppTitle" class="hdr-title">A-TRACKER</span>
-          <span id="hdrSiteName" class="hdr-site">SOS Gaza Village</span>
+        <div class="brand-inline" id="brandHomeBtn" title="Go to Dashboard">
+          <div class="brand-mini-logo">A</div>
+          <div class="brand-text-wrap">
+            <span id="hdrAppTitle" class="hdr-title">A-TRACKER</span>
+            <span id="hdrSiteName" class="hdr-site">SOS Gaza Village</span>
+          </div>
         </div>
       </div>
 
       <div class="topbar-right">
-        <span id="netStatusBadge" class="status-pill pill-online">ONLINE</span>
-        <button id="syncQueueBtn" class="btn btn-sm btn-amber hidden" title="Sync Offline Inspections">
-          Sync Queue (<span id="offlineQueueCount">0</span>)
+        <span id="netStatusBadge" class="status-pill pill-online" title="Connection Status">
+          <span class="pill-dot"></span><span class="hide-xs">ONLINE</span>
+        </span>
+        <button id="syncQueueBtn" class="btn btn-xs btn-amber hidden" title="Sync Offline Inspections">
+          Sync (<span id="offlineQueueCount">0</span>)
         </button>
-        <button id="quickScanBtn" class="btn btn-sm btn-cyan" title="Scan Asset QR Code">
-          QR Scan
+        <button id="quickScanBtn" class="btn btn-xs btn-cyan" title="Scan Asset QR Code">
+          QR<span class="hide-xs"> Scan</span>
         </button>
-        <button id="refreshBtn" class="btn btn-sm btn-ghost" title="Refresh Data">
-          Refresh
-        </button>
-        <div class="user-chip">
+        <button id="themeToggleBtn" class="icon-btn" title="Switch Light / Dark Mode">&#9788;</button>
+        <button id="refreshBtn" class="icon-btn" title="Refresh Data">&#8635;</button>
+        <div class="user-chip hide-sm">
           <span id="hdrUserName" class="user-name">User</span>
           <span id="hdrUserRole" class="role-badge">ROLE</span>
         </div>
-        <button id="changePwdBtn" class="btn btn-sm btn-ghost" title="Change Password">Key</button>
-        <button id="logoutBtn" class="btn btn-sm btn-danger-outline" title="Sign Out">Logout</button>
+        <button id="changePwdBtn" class="icon-btn" title="Change Password">&#128273;</button>
+        <button id="logoutBtn" class="btn btn-xs btn-danger-outline" title="Sign Out">
+          <span class="hide-xs">Logout</span><span class="show-xs">&#10162;</span>
+        </button>
       </div>
     </header>
 
     <div class="shell-body">
       <!-- Sidebar Navigation -->
       <nav id="sidebarNav" class="sidebar">
+        <div class="sidebar-brand-head">
+          <div class="brand-mini-logo">A</div>
+          <div>
+            <div class="hdr-title" style="font-size:14px;">A-TRACKER</div>
+            <div class="muted" id="sideUserSummary" style="font-size:11px;">SOS Gaza Security</div>
+          </div>
+        </div>
         <button class="nav-item active" data-view="dashboard">
-          <span class="nav-ico">&#9635;</span><span>Dashboard &amp; Cards</span>
+          <span class="nav-ico">&#9635;</span><span>Dashboard &amp; Categories</span>
         </button>
         <button class="nav-item" data-view="inspect" data-roles="ADMIN,INSPECTOR">
           <span class="nav-ico">&#10004;</span><span>Monthly Inspection</span>
@@ -125,56 +143,85 @@
       <!-- Main Workspace -->
       <main class="main-content">
 
-        <!-- ========== VIEW 1: DASHBOARD & INTERACTIVE ASSET CARDS ========== -->
+        <!-- ========== VIEW 1: DASHBOARD (CATEGORY CARDS -> ASSET DRILLDOWN) ========== -->
         <section id="view-dashboard" class="view-pane active">
           <div class="section-head">
             <div>
-              <h2>Security Fixed Assets Command Dashboard</h2>
+              <h2 id="dashMainTitle">Security Fixed Assets Command Dashboard</h2>
               <p class="muted" id="dashPeriodSub">Live Compliance &amp; Monthly Inspection Tracking</p>
             </div>
             <div class="head-actions">
-              <button id="dashNewInspectBtn" class="btn btn-green" data-roles="ADMIN,INSPECTOR">+ New Inspection</button>
-              <button id="dashOpenExportBtn" class="btn btn-cyan">SharePoint Export</button>
+              <button id="dashNewInspectBtn" class="btn btn-sm btn-green" data-roles="ADMIN,INSPECTOR">+ New Inspection</button>
+              <button id="dashOpenExportBtn" class="btn btn-sm btn-cyan">SharePoint Export</button>
             </div>
           </div>
 
           <!-- KPI Strip -->
           <div id="kpiGrid" class="kpi-grid"></div>
 
-          <!-- Analytics Row -->
-          <div class="analytics-grid">
-            <div class="glass-panel panel-pad">
-              <h3 class="panel-title">Compliance by Category</h3>
-              <div class="chart-wrap"><canvas id="catChart"></canvas></div>
+          <!-- LEVEL 1: Category Overview Cards + Analytics -->
+          <div id="dashCategoriesLevel">
+            <div class="panel-head-inline" style="margin-bottom:12px;">
+              <h3 class="panel-title" style="margin:0;">Asset Categories Overview</h3>
+              <div class="btn-row">
+                <button id="dashViewAllUnitsBtn" class="btn btn-xs btn-ghost">View All Units</button>
+              </div>
             </div>
-            <div class="glass-panel panel-pad">
-              <h3 class="panel-title">Overall Status Distribution</h3>
-              <div class="chart-wrap"><canvas id="statusChart"></canvas></div>
+
+            <div id="categoryCardsGrid" class="cat-cards-grid"></div>
+
+            <!-- Analytics Row -->
+            <div class="analytics-grid" style="margin-top:18px;">
+              <div class="glass-panel panel-pad">
+                <h3 class="panel-title">Compliance by Category</h3>
+                <div class="chart-wrap"><canvas id="catChart"></canvas></div>
+              </div>
+              <div class="glass-panel panel-pad">
+                <h3 class="panel-title">Overall Status Distribution</h3>
+                <div class="chart-wrap"><canvas id="statusChart"></canvas></div>
+              </div>
             </div>
           </div>
 
-          <!-- Filter Bar -->
-          <div class="filter-bar glass-panel">
-            <input type="search" id="filterSearch" placeholder="Search tag, location, sub-type, notes...">
-            <select id="filterCategory">
-              <option value="ALL">All Categories</option>
-            </select>
-            <select id="filterLocation">
-              <option value="ALL">All Locations</option>
-            </select>
-            <select id="filterStatus">
-              <option value="ALL">All Statuses</option>
-              <option value="PASS">PASS</option>
-              <option value="FAIL">FAIL / Action Needed</option>
-              <option value="PENDING">PENDING</option>
-              <option value="EXPIRING">Expiring &le; 30 Days</option>
-              <option value="NO_GPS">Missing GPS Pin</option>
-            </select>
-            <span id="filterCountBadge" class="count-badge">0 Assets</span>
-          </div>
+          <!-- LEVEL 2: Drill-Down Individual Asset Cards Inside Selected Category -->
+          <div id="dashAssetsLevel" class="hidden">
+            <div class="drilldown-bar glass-panel">
+              <div class="drilldown-left">
+                <button id="dashBackToCatsBtn" class="btn btn-sm btn-ghost">&larr; Back to Categories</button>
+                <div>
+                  <h3 id="drillCategoryTitle" style="font-size:16px;margin:0;">Category Units</h3>
+                  <span id="drillCategorySub" class="muted">Compliance &amp; inspection status</span>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button id="drillAddAssetBtn" class="btn btn-sm btn-cyan" data-roles="ADMIN">+ Add New Asset</button>
+                <button id="drillInspectCatBtn" class="btn btn-sm btn-green" data-roles="ADMIN,INSPECTOR">+ Inspect Category</button>
+              </div>
+            </div>
 
-          <!-- Interactive Asset Cards Grid -->
-          <div id="assetCardsGrid" class="cards-grid"></div>
+            <!-- Filter Bar -->
+            <div class="filter-bar glass-panel">
+              <input type="search" id="filterSearch" placeholder="Search tag, location, sub-type, notes...">
+              <select id="filterCategory">
+                <option value="ALL">All Categories</option>
+              </select>
+              <select id="filterLocation">
+                <option value="ALL">All Locations</option>
+              </select>
+              <select id="filterStatus">
+                <option value="ALL">All Statuses</option>
+                <option value="PASS">PASS</option>
+                <option value="FAIL">FAIL / Action Needed</option>
+                <option value="PENDING">PENDING</option>
+                <option value="EXPIRING">Expiring &le; 30 Days</option>
+                <option value="NO_GPS">Missing GPS Pin</option>
+              </select>
+              <span id="filterCountBadge" class="count-badge">0 Assets</span>
+            </div>
+
+            <!-- Individual Asset Cards Grid -->
+            <div id="assetCardsGrid" class="cards-grid"></div>
+          </div>
         </section>
 
         <!-- ========== VIEW 2: PROGRESSIVE MONTHLY INSPECTION ========== -->
@@ -185,12 +232,11 @@
               <p class="muted">Scan QR Code or follow step-by-step guided selection. Works offline.</p>
             </div>
             <div class="head-actions">
-              <button id="inspScanQrBtn" class="btn btn-cyan">Scan Asset QR</button>
-              <button id="inspResetBtn" class="btn btn-ghost">Reset Form</button>
+              <button id="inspScanQrBtn" class="btn btn-sm btn-cyan">Scan Asset QR</button>
+              <button id="inspResetBtn" class="btn btn-sm btn-ghost">Reset Form</button>
             </div>
           </div>
 
-          <!-- Progress Bar -->
           <div class="progress-wrap glass-panel">
             <div class="progress-meta">
               <span id="inspProgressLabel">Step 1: Select Asset Category</span>
@@ -200,14 +246,12 @@
           </div>
 
           <form id="inspectionForm" class="insp-container">
-            <!-- Step 1: Category -->
             <div class="glass-panel step-card" id="stepCategoryCard">
               <div class="step-badge">STEP 1</div>
               <h3>Select Asset Category</h3>
               <div id="inspCategoryChoices" class="choice-grid"></div>
             </div>
 
-            <!-- Step 2: Date & Done By -->
             <div class="glass-panel step-card hidden" id="stepMetaCard">
               <div class="step-badge">STEP 2</div>
               <h3>Inspection Date &amp; Inspector</h3>
@@ -223,7 +267,6 @@
               </div>
             </div>
 
-            <!-- Step 3: Location Multiple Choice -->
             <div class="glass-panel step-card hidden" id="stepLocationCard">
               <div class="step-badge">STEP 3</div>
               <h3>Select Location</h3>
@@ -231,7 +274,6 @@
               <div id="inspLocationChoices" class="choice-grid choice-grid-compact"></div>
             </div>
 
-            <!-- Step 4: Asset Tag, Photo & Optional GPS -->
             <div class="glass-panel step-card hidden" id="stepAssetCard">
               <div class="step-badge">STEP 4</div>
               <h3>Select Asset Tag, Capture Photo &amp; GPS</h3>
@@ -251,18 +293,16 @@
                   <div class="gps-inline-box">
                     <div id="inspGpsDisplay" class="mono-text muted">No coordinates captured</div>
                     <div class="btn-row">
-                      <button type="button" id="inspCaptureGpsBtn" class="btn btn-sm btn-cyan">Use My GPS</button>
-                      <button type="button" id="inspPickMapGpsBtn" class="btn btn-sm btn-ghost">Pick on Map</button>
+                      <button type="button" id="inspCaptureGpsBtn" class="btn btn-xs btn-cyan">Use My GPS</button>
+                      <button type="button" id="inspPickMapGpsBtn" class="btn btn-xs btn-ghost">Pick on Map</button>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Step 5: Dynamic Category Checklist Questions -->
             <div id="inspDynamicQuestions" class="dynamic-questions-stack hidden"></div>
 
-            <!-- Step 6: General Comments & Submit -->
             <div class="glass-panel step-card hidden" id="stepSubmitCard">
               <div class="step-badge">FINAL STEP</div>
               <h3>General Comments &amp; Submission</h3>
@@ -286,19 +326,21 @@
               <p class="muted">Pin exact asset coordinates, draw evacuation routes, and export GIS layers (GeoJSON / KML / CSV).</p>
             </div>
             <div class="head-actions">
-              <button id="mapExportGeoJsonBtn" class="btn btn-sm btn-cyan">Export GeoJSON</button>
-              <button id="mapExportKmlBtn" class="btn btn-sm btn-cyan">Export KML</button>
-              <button id="mapExportCsvBtn" class="btn btn-sm btn-ghost">Export CSV</button>
+              <button id="mapLockToggleBtn" class="btn btn-xs btn-amber">Lock Map (Page Scroll)</button>
+              <button id="mapExportGeoJsonBtn" class="btn btn-xs btn-cyan">GeoJSON</button>
+              <button id="mapExportKmlBtn" class="btn btn-xs btn-cyan">KML</button>
+              <button id="mapExportCsvBtn" class="btn btn-xs btn-ghost">CSV</button>
             </div>
           </div>
 
           <div class="map-layout">
             <div class="map-toolbar glass-panel">
               <div class="toolbar-group">
-                <label>Base Layer:</label>
+                <label>Layer:</label>
                 <select id="mapBaseSelect">
-                  <option value="satellite">Esri Satellite Imagery</option>
-                  <option value="dark">CartoDB Dark Tactical</option>
+                  <option value="satellite">Esri Satellite</option>
+                  <option value="light">CartoDB Light</option>
+                  <option value="dark">CartoDB Dark</option>
                 </select>
               </div>
               <div class="toolbar-group">
@@ -325,14 +367,19 @@
                   <option value="PENDING">PENDING</option>
                 </select>
               </div>
-              <div class="toolbar-group">
-                <label class="chk-inline"><input type="checkbox" id="mapShowLayersChk" checked> Show Evacuation &amp; Boundary Layers</label>
-              </div>
+              <label class="chk-inline"><input type="checkbox" id="mapShowLayersChk" checked> Evac &amp; Boundaries</label>
               <span id="mapPinnedStat" class="count-badge">Pinned: 0 / 0</span>
             </div>
 
             <div class="map-workspace">
-              <div id="villageMapCanvas" class="map-canvas"></div>
+              <div class="map-frame">
+                <div id="villageMapCanvas" class="map-canvas"></div>
+                <div id="mapScrollGuard" class="map-scroll-guard hidden">
+                  <button type="button" id="mapUnlockOverlayBtn" class="btn btn-sm btn-cyan">
+                    Tap to Interact with Map (Pan / Zoom / Drop Pin)
+                  </button>
+                </div>
+              </div>
 
               <aside class="map-sidebar glass-panel">
                 <div class="map-panel-section" data-roles="ADMIN,INSPECTOR">
@@ -346,8 +393,8 @@
                     <option value="2nd Floor">2nd Floor</option>
                   </select>
                   <div class="btn-row">
-                    <button id="mapUseMyGpsBtn" class="btn btn-sm btn-cyan">Capture GPS</button>
-                    <button id="mapClickPinBtn" class="btn btn-sm btn-amber">Drop Pin on Map</button>
+                    <button id="mapUseMyGpsBtn" class="btn btn-xs btn-cyan">Capture GPS</button>
+                    <button id="mapClickPinBtn" class="btn btn-xs btn-amber">Drop Pin on Map</button>
                   </div>
                   <div id="mapPinPreview" class="mono-text muted" style="margin-top:6px;">Select asset to pin</div>
                   <button id="mapSavePinBtn" class="btn btn-sm btn-green btn-block hidden" style="margin-top:6px;">Save Coordinates to DB</button>
@@ -390,12 +437,11 @@
               <p class="muted">Generate collision-proof SOS-GZ tags and print A4 vinyl QR sticker sheets.</p>
             </div>
             <div class="head-actions">
-              <button id="printQrSheetBtn" class="btn btn-cyan">Print Selected QR Sheet</button>
+              <button id="printQrSheetBtn" class="btn btn-sm btn-cyan">Print Selected QR Sheet</button>
             </div>
           </div>
 
           <div class="two-col-asym">
-            <!-- Create New Unique Asset Form -->
             <div class="glass-panel panel-pad" data-roles="ADMIN">
               <h3 class="panel-title">Register New Fixed Asset (Auto-Unique Tag)</h3>
               <form id="createAssetForm" class="form-stack">
@@ -405,7 +451,7 @@
                 </div>
                 <div class="field-group">
                   <label for="newAssetSubType">Sub-Type</label>
-                  <input type="text" id="newAssetSubType" placeholder="e.g., Powder (Manual), Outdoor Bullet, Standalone Battery" required>
+                  <input type="text" id="newAssetSubType" placeholder="e.g., Powder (Manual), Outdoor Bullet, Standalone" required>
                 </div>
                 <div class="field-group">
                   <label for="newAssetLocation">Location</label>
@@ -445,7 +491,6 @@
               </form>
             </div>
 
-            <!-- QR Batch Selector & Printable Preview -->
             <div class="glass-panel panel-pad">
               <div class="panel-head-inline">
                 <h3 class="panel-title">Printable Vinyl QR Sticker Sheet (A4)</h3>
@@ -466,11 +511,10 @@
           <div class="section-head">
             <div>
               <h2>SharePoint Exports &amp; Management Email Center</h2>
-              <p class="muted">One-click Excel/PDF exports with OPSEC GPS controls and Outlook-ready HTML executive summary.</p>
+              <p class="muted">Clean 5-sheet SharePoint Excel export (Dashboard + FE + Alarms + Smoke Detectors + CCTV), lightweight PDF &amp; Outlook email.</p>
             </div>
           </div>
 
-          <!-- Global OPSEC Control Bar -->
           <div class="glass-panel panel-pad opsec-panel">
             <h3 class="panel-title">OPSEC &amp; Export Controls</h3>
             <div class="opsec-row">
@@ -494,13 +538,12 @@
           </div>
 
           <div class="two-col">
-            <!-- SharePoint Excel & PDF Export Cards -->
             <div class="glass-panel panel-pad">
               <h3 class="panel-title">1. SharePoint Audit Master Excel (.xlsx)</h3>
-              <p class="muted">Generates clean Excel workbook (zero SYS sheets, 100% Excel-compatible formulas) saved to Drive and downloaded with fixed filename <code>SOS_GZ_A-Tracker_Master_Audit.xlsx</code> for instant SharePoint sync.</p>
+              <p class="muted">Exports a clean 5-sheet workbook: <b>Dashboard</b>, <b>Fire_Extinguishers</b>, <b>Alarms</b>, <b>Smoke_Detectors</b>, and <b>CCTV</b> (100% Excel-compatible formulas, fixed filename <code>SOS_GZ_A-Tracker_Master_Audit.xlsx</code>).</p>
               <div class="btn-row" style="margin-top:14px;">
-                <button id="exportSharePointXlsxBtn" class="btn btn-green">Download SharePoint Master (.xlsx)</button>
-                <button id="exportDatedXlsxBtn" class="btn btn-ghost">Download Dated Copy</button>
+                <button id="exportSharePointXlsxBtn" class="btn btn-sm btn-green">Download SharePoint Master (.xlsx)</button>
+                <button id="exportDatedXlsxBtn" class="btn btn-sm btn-ghost">Download Dated Copy</button>
               </div>
               <div id="xlsxDriveLinkBox" class="link-result hidden"></div>
 
@@ -513,18 +556,17 @@
                   <label for="reportMonthInput">Reporting Month</label>
                   <input type="month" id="reportMonthInput">
                 </div>
-                <button id="exportMonthlyPdfBtn" class="btn btn-cyan">Generate &amp; Download PDF</button>
+                <button id="exportMonthlyPdfBtn" class="btn btn-sm btn-cyan">Generate &amp; Download PDF</button>
               </div>
               <div id="pdfDriveLinkBox" class="link-result hidden"></div>
             </div>
 
-            <!-- Outlook Executive Email Generator -->
             <div class="glass-panel panel-pad">
               <div class="panel-head-inline">
                 <h3 class="panel-title">3. Outlook Management Email Summary</h3>
                 <div class="btn-row">
                   <button id="copyEmailSubjectBtn" class="btn btn-xs btn-ghost">Copy Subject</button>
-                  <button id="copyEmailHtmlBtn" class="btn btn-sm btn-cyan">Copy Formatted Email</button>
+                  <button id="copyEmailHtmlBtn" class="btn btn-xs btn-cyan">Copy Formatted Email</button>
                 </div>
               </div>
               <div class="field-group" style="margin-top:8px;">
@@ -544,7 +586,7 @@
               <p class="muted">Add asset categories, build custom inspection questions, manage locations, live settings, users, and audit logs without touching code.</p>
             </div>
             <div class="head-actions">
-              <button id="adminBackupBtn" class="btn btn-amber">Run Drive Backup Now</button>
+              <button id="adminBackupBtn" class="btn btn-sm btn-amber">Run Drive Backup Now</button>
             </div>
           </div>
 
@@ -557,7 +599,6 @@
             <button class="subtab" data-subtab="audit">Audit Logs</button>
           </div>
 
-          <!-- Subtab: Questions Builder -->
           <div id="subtab-questions" class="subtab-pane active">
             <div class="two-col-asym">
               <div class="glass-panel panel-pad">
@@ -611,22 +652,21 @@
                   </div>
                   <label class="chk-inline"><input type="checkbox" id="qbActive" checked> Question Active</label>
                   <div class="btn-row">
-                    <button type="submit" class="btn btn-green">Save &amp; Sync Column to Excel</button>
-                    <button type="button" id="qbResetBtn" class="btn btn-ghost">New Question</button>
+                    <button type="submit" class="btn btn-sm btn-green">Save &amp; Sync Column</button>
+                    <button type="button" id="qbResetBtn" class="btn btn-sm btn-ghost">New Question</button>
                   </div>
                 </form>
               </div>
               <div class="glass-panel panel-pad">
                 <div class="panel-head-inline">
                   <h3 class="panel-title">Existing Questions</h3>
-                  <select id="qbFilterCat"></select>
+                  <select id="qbFilterCat" style="width:auto;"></select>
                 </div>
                 <div id="qbListContainer" class="admin-list"></div>
               </div>
             </div>
           </div>
 
-          <!-- Subtab: Categories -->
           <div id="subtab-categories" class="subtab-pane">
             <div class="two-col">
               <div class="glass-panel panel-pad">
@@ -647,7 +687,7 @@
                     <input type="text" id="catName" placeholder="e.g., First Aid Kit / IFAK" required>
                   </div>
                   <label class="chk-inline"><input type="checkbox" id="catActive" checked> Active Category</label>
-                  <button type="submit" class="btn btn-green">Save Category &amp; Create Sheet</button>
+                  <button type="submit" class="btn btn-sm btn-green">Save Category &amp; Create Sheet</button>
                 </form>
               </div>
               <div class="glass-panel panel-pad">
@@ -657,7 +697,6 @@
             </div>
           </div>
 
-          <!-- Subtab: Locations -->
           <div id="subtab-locations" class="subtab-pane">
             <div class="two-col">
               <div class="glass-panel panel-pad">
@@ -686,8 +725,8 @@
                   </div>
                   <label class="chk-inline"><input type="checkbox" id="locActive" checked> Active</label>
                   <div class="btn-row">
-                    <button type="submit" class="btn btn-green">Save Location</button>
-                    <button type="button" id="locResetBtn" class="btn btn-ghost">New</button>
+                    <button type="submit" class="btn btn-sm btn-green">Save Location</button>
+                    <button type="button" id="locResetBtn" class="btn btn-sm btn-ghost">New</button>
                   </div>
                 </form>
               </div>
@@ -698,7 +737,6 @@
             </div>
           </div>
 
-          <!-- Subtab: Live Settings -->
           <div id="subtab-settings" class="subtab-pane">
             <div class="glass-panel panel-pad">
               <h3 class="panel-title">Live Project Configuration (Instant Sync)</h3>
@@ -723,7 +761,6 @@
             </div>
           </div>
 
-          <!-- Subtab: Users -->
           <div id="subtab-users" class="subtab-pane">
             <div class="two-col">
               <div class="glass-panel panel-pad">
@@ -753,7 +790,7 @@
                     <label for="usrPassword">Password (min 8 chars — leave blank to keep existing)</label>
                     <input type="password" id="usrPassword" minlength="8">
                   </div>
-                  <button type="submit" class="btn btn-green">Save User</button>
+                  <button type="submit" class="btn btn-sm btn-green">Save User</button>
                 </form>
               </div>
               <div class="glass-panel panel-pad">
@@ -763,7 +800,6 @@
             </div>
           </div>
 
-          <!-- Subtab: Audit Logs -->
           <div id="subtab-audit" class="subtab-pane">
             <div class="glass-panel panel-pad">
               <div class="panel-head-inline">
@@ -798,14 +834,57 @@
         </div>
         <div class="btn-row">
           <label class="chk-inline"><input type="checkbox" id="passportShowGpsChk" checked> Show GPS</label>
-          <button id="passportPrintBtn" class="btn btn-sm btn-cyan">Print / PDF</button>
-          <button id="passportInspectBtn" class="btn btn-sm btn-green" data-roles="ADMIN,INSPECTOR">+ Inspect</button>
+          <button id="passportPrintBtn" class="btn btn-xs btn-cyan">Print / PDF</button>
+          <button id="passportInspectBtn" class="btn btn-xs btn-green" data-roles="ADMIN,INSPECTOR">+ Inspect</button>
           <button class="icon-btn modal-close" data-close-modal="passportModal">&times;</button>
         </div>
       </div>
       <div id="passportBody" class="modal-body"></div>
       <div class="modal-footer-attr" data-footer-text>
         Developed by SOS Safety &amp; Security Officer — Ahmad Abu Jami | 2026
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: EDIT ASSET METADATA ==================== -->
+  <div id="editAssetModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm glass-panel">
+      <div class="modal-head">
+        <h3 id="editAssetModalTitle">Edit Asset</h3>
+        <button class="icon-btn modal-close" data-close-modal="editAssetModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="editAssetForm" class="form-stack">
+          <input type="hidden" id="eaTag">
+          <div class="field-group"><label for="eaSubType">Sub-Type</label><input type="text" id="eaSubType" required></div>
+          <div class="field-group"><label for="eaLocation">Location</label><select id="eaLocation" required></select></div>
+          <div class="two-col">
+            <div class="field-group">
+              <label for="eaFloor">Floor</label>
+              <select id="eaFloor">
+                <option value="Outdoor">Outdoor</option>
+                <option value="Ground">Ground</option>
+                <option value="Ground Floor">Ground Floor</option>
+                <option value="1st Floor">1st Floor</option>
+                <option value="2nd Floor">2nd Floor</option>
+              </select>
+            </div>
+            <div class="field-group"><label for="eaSize">Size / Specs</label><input type="text" id="eaSize"></div>
+          </div>
+          <div class="two-col">
+            <div class="field-group"><label for="eaExpiry">Expiration Date</label><input type="date" id="eaExpiry"></div>
+            <div class="field-group"><label for="eaNextMaint">Next Maintenance</label><input type="date" id="eaNextMaint"></div>
+          </div>
+          <div class="field-group">
+            <label for="eaStatus">Asset Lifecycle Status</label>
+            <select id="eaStatus">
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="RETIRED">RETIRED / ARCHIVED</option>
+            </select>
+          </div>
+          <div class="field-group"><label for="eaNotes">Notes</label><input type="text" id="eaNotes"></div>
+          <button type="submit" class="btn btn-green btn-block">Save Changes</button>
+        </form>
       </div>
     </div>
   </div>
@@ -823,7 +902,7 @@
           <label for="manualQrInput">Or enter Asset Tag manually:</label>
           <div class="btn-row">
             <input type="text" id="manualQrInput" placeholder="SOS-GZ-FE-001">
-            <button id="manualQrGoBtn" class="btn btn-cyan">Open</button>
+            <button id="manualQrGoBtn" class="btn btn-sm btn-cyan">Open</button>
           </div>
         </div>
       </div>
@@ -848,13 +927,11 @@
     </div>
   </div>
 
-  <!-- External Libraries (Version-Pinned Public CDNs) -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
-  <!-- Application Scripts -->
   <script src="config.js"></script>
   <script src="map.js"></script>
   <script src="app.js"></script>

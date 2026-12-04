@@ -1,37 +1,26 @@
-# A-Tracker — Project Progress & Architecture Memory Log
+# A-Tracker — Project Progress & Changelog
 
 **Project:** A-Tracker (SOS Children's Villages Palestine — Gaza Security Fixed Assets Platform)
 **Lead & Security Officer:** Ahmad Abu Jami — Safety & Security Officer
-**Architecture:** GitHub Pages (Offline-First PWA) + Google Apps Script + Google Drive/Sheets + SharePoint Audit Sync
-**Version:** 1.0.0
+**Current Version:** 1.1.0
 **Last Updated:** 2026-12-04
 
 ---
 
-## Milestone Status Table
+## Release History
 
-| Phase | Scope | Status | Completion |
-| :--- | :--- | :--- | :---: |
-| **Phase 1** | System Architecture, Naming (`A-Tracker`), Salted SHA-256 + HMAC Auth, No-Code Builder Design, SharePoint & OPSEC Strategy | Completed | 100% |
-| **Phase 2** | Ingestion & Reconciliation of 39 Physical Security Assets (`AL:10`, `SD:10`, `FE:19`) + 36 Village Space IDs (`Accommodation.docx`) + Village GIS Center (`31.375864, 34.29109`) | Completed | 100% |
-| **Phase 3** | Audited Google Apps Script Backend (`backend/Code.gs`) — Drive Auto-Setup, Dynamic Question Columns, Excel/PDF Export, OPSEC GPS Toggle | Completed | 100% |
-| **Phase 4** | Audited GitHub Pages PWA (`index.html`, `styles.css`, `config.js`, `map.js`, `app.js`, `manifest.json`, `sw.js`) | Completed | 100% |
-| **Phase 5** | Full-Stack Static QA Audit (Zero Dead Code, Zero Broken IDs, 100% API Contract Parity) + GitHub Release Packaging | Completed | 100% |
+### v1.1.0 (UX, Mobile Responsiveness, Light Mode & Clean 5-Sheet Excel Upgrade)
+- **Fixed Mobile Layout & Horizontal Overflow:** Complete responsive overhaul supporting Mobile (<640px), Tablet (640–1024px), Laptop, and Desktop with zero horizontal clipping and clean side-aligned `A-TRACKER` branding.
+- **Fixed GIS Map Overlay & Scroll Trap:** Isolated Leaflet map z-index (`z-index: 1; isolation: isolate`) below topbar (`1000`) and sidebar (`1050`), added responsive map height (`350px` mobile / `540px` desktop), and built a 1-tap **Lock/Unlock Map Scroll Guard** so scrolling the page on phones never gets trapped.
+- **Added Executive Light Mode + Dark Cyber HUD Toggle:** Persistent theme switcher (`data-theme="dark|light"`) across login, dashboard, charts, tables, modals, and Light CartoDB map layer.
+- **Redesigned Dashboard to Category Cards → Unit Drill-Down:** Main Dashboard now groups assets into clean Category Cards (`Fire Extinguishers`, `Alarms`, `Smoke Detectors`, `CCTV`) showing Compliance %, Pass/Fail/Pending counts, Sub-Type breakdown, `Open Units`, and `+ Add New Asset` right on the card.
+- **Added Edit / Archive Asset Modal:** Admins can edit any unit's Sub-Type, Location, Floor, Specs, Expiry, or Archive status directly from its card.
+- **Streamlined SharePoint Excel Export to 5 Clean Sheets:** `handleExportAuditExcel_` now produces `Dashboard`, `Fire_Extinguishers`, `Alarms`, `Smoke_Detectors`, and `CCTV` (with pure Excel formulas + Section A Register/Matrix + Section B Inspection Log).
+- **Updated Smoke Detector Label:** Replaced `Standalone Battery` with `Standalone Smoke Detector` (matching Arabic `كاشف دخان ذاتي`), plus safe `upgradeToV11()` migration function.
+- **Improved Toast Notifications:** Moved to clean top-mounted dismissible banners with `×` button.
 
----
-
-## Key Architectural Decisions Log
-
-1. **Tagging Convention:** Fixed unique format `SOS-GZ-[CAT]-[NNN]` backed by `LockService` atomic sequence counters (`SYS_Sequences`) so deleted assets never cause ID collisions.
-2. **Privacy & Humanitarian Data Protection:** All family caravans and tents use standardized Space IDs (`Caravan #1`–`Caravan #7`, `Tent #8`, `Building A`) without exposing beneficiary/caregiver full names in shared SharePoint workbooks.
-3. **OPSEC GPS Controls:** Independent toggles control whether GPS coordinates appear in SharePoint Excel exports, lightweight Monthly PDFs, Asset Passports, and Management Emails. When GPS is hidden in Excel, Dashboard cell `G5` is neutralized prior to column removal to prevent `#REF!` errors.
-4. **Checklist Schema:**
-   - `FE`: Powder/CO2 Manual & Auto (Fire Blanket removed per operational requirements), Pressure Status (`Green/Red/Orange/White`), Seal/Pin, Access, Damage, Expiry & Next Maintenance.
-   - `SD`: Tag check, Test status, Battery/LED/Dust, Physical damage, New suggested places.
-   - `AL`: External/Early Warning sirens, Power/Battery, Audible/Visual test, Access, Damage/Wiring, New coverage areas.
-   - `CC`: Live feed (NVR/Hik-Connect), Angle/Lens, Night Vision (IR), Storage Type, Storage Capacity, Storage Health (Critical), Time Sync, Power/Solar/UPS, New suggested camera places.
-5. **No-Code Extensibility:** Future asset categories (e.g., `FA` First Aid Kits, `IF` IFAK) and custom questions can be added directly from **Admin No-Code Studio**; backend automatically creates dedicated sheets and appends columns (`L+`) without disturbing `A:K` formulas.
-6. **GIS & Evacuation Map Readiness:** Built-in Leaflet Satellite/Dark map (`31.375864, 34.29109`) supports GPS + manual pin placement, floor filtering, Evacuation Route / Village Boundary / Exit drawing, and standard GIS export (`GeoJSON`, `KML`, `CSV`).
+### v1.0.0 (Initial Full-Stack Release)
+- Complete Google Apps Script backend (`Code.gs`), 39 seeded physical assets, 36 village Space IDs, encrypted auth (`Salted SHA-256` + `HMAC-SHA256`), No-Code Form Builder, QR Studio, GIS Map, and SharePoint/PDF/Outlook exports.
 
 ---
 *Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026*

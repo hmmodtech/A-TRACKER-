@@ -1,7 +1,7 @@
 /**
  * ============================================================================
- * A-TRACKER — Interactive Village GIS & Evacuation Map Module (map.js)
- * Built on Leaflet 1.9.4 | Esri World Imagery + CartoDB Dark Tactical
+ * A-TRACKER v1.1.0 — Interactive Village GIS & Evacuation Map Module (map.js)
+ * Built on Leaflet 1.9.4 | Satellite + Light + Dark Layers + Mobile Scroll Guard
  * Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026
  * ============================================================================
  */
@@ -16,9 +16,10 @@ window.ATRMap = (function () {
   var pinMarker = null;
   var drawPreviewLayer = null;
 
+  var mapLocked = false;
   var pinModeActive = false;
-  var pendingPin = null; // { tag, lat, lng, accuracy, floor }
-  var drawMode = null;   // { type: 'EVAC_ROUTE' | 'BOUNDARY' | 'EXIT_POINT', points: [] }
+  var pendingPin = null;
+  var drawMode = null;
   var inspectionPickCallback = null;
 
   var appStateRef = null;
@@ -30,7 +31,7 @@ window.ATRMap = (function () {
 
     if (map) {
       refresh(state);
-      setTimeout(function () { map.invalidateSize(); }, 180);
+      setTimeout(function () { map.invalidateSize(); }, 200);
       return;
     }
 
@@ -48,6 +49,10 @@ window.ATRMap = (function () {
       'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery' }
     );
+    baseLayers.light = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      { maxZoom: 21, maxNativeZoom: 20, attribution: 'CartoDB Positron' }
+    );
     baseLayers.dark = L.tileLayer(
       'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
       { maxZoom: 21, maxNativeZoom: 20, attribution: 'CartoDB Dark' }
@@ -59,11 +64,43 @@ window.ATRMap = (function () {
 
     map.on('click', handleMapClick);
     bindControls();
+
+    // Default to scroll-safe locked mode on small mobile screens so page scrolling is never trapped
+    setMapLocked(window.innerWidth <= 768);
+
     refresh(state);
-    setTimeout(function () { map.invalidateSize(); }, 250);
+    setTimeout(function () { map.invalidateSize(); }, 260);
+  }
+
+  function setMapLocked(locked) {
+    mapLocked = Boolean(locked);
+    var guard = document.getElementById('mapScrollGuard');
+    var btn = document.getElementById('mapLockToggleBtn');
+    if (guard) guard.classList.toggle('hidden', !mapLocked);
+    if (btn) {
+      btn.textContent = mapLocked ? 'Unlock Map (Interact)' : 'Lock Map (Scroll Page)';
+      btn.className = mapLocked ? 'btn btn-xs btn-cyan' : 'btn btn-xs btn-amber';
+    }
+    if (map) {
+      if (mapLocked) {
+        map.dragging.disable();
+        map.scrollWheelZoom.disable();
+        map.touchZoom.disable();
+      } else {
+        map.dragging.enable();
+        map.scrollWheelZoom.enable();
+        map.touchZoom.enable();
+      }
+    }
   }
 
   function bindControls() {
+    var lockBtn = document.getElementById('mapLockToggleBtn');
+    if (lockBtn) lockBtn.addEventListener('click', function () { setMapLocked(!mapLocked); });
+
+    var unlockOverlayBtn = document.getElementById('mapUnlockOverlayBtn');
+    if (unlockOverlayBtn) unlockOverlayBtn.addEventListener('click', function () { setMapLocked(false); });
+
     var baseSel = document.getElementById('mapBaseSelect');
     if (baseSel) {
       baseSel.addEventListener('change', function () {
@@ -108,9 +145,10 @@ window.ATRMap = (function () {
           return;
         }
         cancelDraw();
+        setMapLocked(false);
         pinModeActive = true;
-        setPinPreviewText('Click anywhere on the satellite map to drop pin (draggable).');
-        appCallbacks.toast('Pin mode active — click on map to place marker.', 'ok');
+        setPinPreviewText('Click anywhere on the map to drop pin (draggable).');
+        appCallbacks.toast('Pin mode active — tap on map to place marker.', 'ok');
       });
     }
 
@@ -166,23 +204,23 @@ window.ATRMap = (function () {
         var color = a.lastStatus === 'PASS' ? '#39ff14' : (a.lastStatus === 'FAIL' ? '#ff3b5c' : '#94a3b8');
         var icon = L.divIcon({
           className: 'atr-map-pin',
-          html: '<div style="background:#080b10;border:2px solid ' + color + ';color:' + color + ';font-family:monospace;font-size:10px;font-weight:800;padding:2px 5px;border-radius:6px;box-shadow:0 0 10px ' + color + ';white-space:nowrap;">' + esc(a.category) + '</div>',
+          html: '<div style="background:#080b10;border:2px solid ' + color + ';color:' + color + ';font-family:monospace;font-size:10px;font-weight:800;padding:2px 5px;border-radius:6px;box-shadow:0 0 8px ' + color + ';white-space:nowrap;">' + esc(a.category) + '</div>',
           iconSize: [34, 22],
           iconAnchor: [17, 11]
         });
 
         var marker = L.marker([Number(a.latitude), Number(a.longitude)], { icon: icon });
         var popupHtml =
-          '<div style="font-family:Segoe UI,Arial,sans-serif;min-width:210px;color:#0f172a;">' +
+          '<div style="font-family:Segoe UI,Arial,sans-serif;min-width:200px;color:#0f172a;">' +
           '<div style="font-weight:800;font-size:13px;color:#005691;">' + esc(a.assetTag) + '</div>' +
           '<div style="font-size:11.5px;margin:2px 0;"><b>' + esc(a.category) + '</b> — ' + esc(a.subType) + '</div>' +
           '<div style="font-size:11px;color:#334155;">' + esc(a.location) + ' (' + esc(a.floor) + ')</div>' +
           '<div style="font-size:11px;margin:4px 0;">Status: <b style="color:' + (a.lastStatus === 'PASS' ? '#15803d' : (a.lastStatus === 'FAIL' ? '#b91c1c' : '#475569')) + ';">' + esc(a.lastStatus) + '</b> | Last: ' + esc(a.lastInspectionDate || 'Never') + '</div>' +
           '<div style="font-size:10px;font-family:monospace;color:#64748b;">' + a.latitude + ', ' + a.longitude + '</div>' +
           '<div style="display:flex;gap:6px;margin-top:8px;">' +
-          '<button onclick="window.ATRApp.openPassport(\'' + esc(a.assetTag) + '\')" style="flex:1;padding:4px 6px;border:none;border-radius:4px;background:#0f172a;color:#00f0ff;font-size:11px;font-weight:700;cursor:pointer;">Passport</button>' +
+          '<button onclick="window.ATRApp.openPassport(\'' + esc(a.assetTag) + '\')" style="flex:1;padding:5px 6px;border:none;border-radius:4px;background:#0f172a;color:#00f0ff;font-size:11px;font-weight:700;cursor:pointer;">Passport</button>' +
           (state.user && state.user.role !== 'VIEWER'
-            ? '<button onclick="window.ATRApp.startInspectionForTag(\'' + esc(a.assetTag) + '\')" style="flex:1;padding:4px 6px;border:none;border-radius:4px;background:#15803d;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">+ Inspect</button>'
+            ? '<button onclick="window.ATRApp.startInspectionForTag(\'' + esc(a.assetTag) + '\')" style="flex:1;padding:5px 6px;border:none;border-radius:4px;background:#15803d;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">+ Inspect</button>'
             : '') +
           '</div></div>';
 
@@ -194,7 +232,6 @@ window.ATRMap = (function () {
     var statEl = document.getElementById('mapPinnedStat');
     if (statEl) statEl.textContent = 'Pinned: ' + pinnedTotal + ' / ' + activeAssets.length;
 
-    // Render custom Evacuation Routes / Boundaries / Exit Points
     renderSavedLayers(state, showLayers);
   }
 
@@ -282,23 +319,23 @@ window.ATRMap = (function () {
       pinSel.value = assetTag;
       pinSel.dispatchEvent(new Event('change'));
     }
+    setMapLocked(false);
     pinModeActive = true;
-    setPinPreviewText('Click map or press Capture GPS for ' + (assetTag || 'selected asset'));
-    if (map) setTimeout(function () { map.invalidateSize(); }, 200);
+    setPinPreviewText('Tap map or press Capture GPS for ' + (assetTag || 'selected asset'));
+    if (map) setTimeout(function () { map.invalidateSize(); }, 220);
   }
 
   function handleMapClick(e) {
+    if (mapLocked) return;
     var lat = round6(e.latlng.lat);
     var lng = round6(e.latlng.lng);
 
     if (drawMode) {
       drawMode.points.push([lat, lng]);
       updateDrawPreview();
-      if (drawMode.type === 'EXIT_POINT') {
-        document.getElementById('drawStatusHint').textContent = 'Point placed (' + lat + ', ' + lng + '). Enter name & click Save Layer.';
-      } else {
-        document.getElementById('drawStatusHint').textContent = drawMode.points.length + ' points placed. Click more points or Save Layer.';
-      }
+      document.getElementById('drawStatusHint').textContent = drawMode.type === 'EXIT_POINT'
+        ? 'Point placed (' + lat + ', ' + lng + '). Enter name & click Save Layer.'
+        : drawMode.points.length + ' points placed. Click more points or Save Layer.';
       return;
     }
 
@@ -336,6 +373,7 @@ window.ATRMap = (function () {
       appCallbacks.toast('Geolocation not supported by this browser.', 'err');
       return;
     }
+    setMapLocked(false);
     setPinPreviewText('Acquiring high-accuracy GPS lock...');
     navigator.geolocation.getCurrentPosition(
       function (pos) {
@@ -384,19 +422,18 @@ window.ATRMap = (function () {
     if (saveBtn) saveBtn.classList.add('hidden');
   }
 
-  /* ---- Evacuation Routes & Village Layers Drawing ---- */
-
   function startDraw(layerType, defaultColor) {
     clearTempPin();
     cancelDraw();
+    setMapLocked(false);
     drawMode = { type: layerType, points: [] };
     document.getElementById('drawLayerColor').value = defaultColor;
     document.getElementById('drawLayerName').value = '';
     document.getElementById('drawControlsBox').classList.remove('hidden');
     document.getElementById('drawStatusHint').textContent =
       layerType === 'EXIT_POINT'
-        ? 'Click 1 point on the map for Exit / Assembly Point.'
-        : 'Click multiple points on the map to trace ' + layerType + '.';
+        ? 'Tap 1 point on the map for Exit / Assembly Point.'
+        : 'Tap multiple points on the map to trace ' + layerType + '.';
   }
 
   function updateDrawPreview() {
@@ -414,15 +451,9 @@ window.ATRMap = (function () {
   }
 
   function finishDraw() {
-    if (!drawMode || drawMode.points.length === 0) {
-      appCallbacks.toast('Click points on the map first.', 'err');
-      return;
-    }
+    if (!drawMode || drawMode.points.length === 0) { appCallbacks.toast('Click points on the map first.', 'err'); return; }
     var name = document.getElementById('drawLayerName').value.trim();
-    if (!name) {
-      appCallbacks.toast('Enter a layer name before saving.', 'err');
-      return;
-    }
+    if (!name) { appCallbacks.toast('Enter a layer name before saving.', 'err'); return; }
     var color = document.getElementById('drawLayerColor').value || '#39ff14';
     var geoJson;
 
@@ -430,35 +461,24 @@ window.ATRMap = (function () {
       var pt = drawMode.points[drawMode.points.length - 1];
       geoJson = { type: 'Feature', properties: { name: name, layerType: drawMode.type }, geometry: { type: 'Point', coordinates: [pt[1], pt[0]] } };
     } else if (drawMode.type === 'BOUNDARY') {
-      if (drawMode.points.length < 3) {
-        appCallbacks.toast('A boundary polygon requires at least 3 points.', 'err');
-        return;
-      }
+      if (drawMode.points.length < 3) { appCallbacks.toast('A boundary polygon requires at least 3 points.', 'err'); return; }
       var ring = drawMode.points.map(function (p) { return [p[1], p[0]]; });
       ring.push(ring[0]);
       geoJson = { type: 'Feature', properties: { name: name, layerType: drawMode.type }, geometry: { type: 'Polygon', coordinates: [ring] } };
     } else {
-      if (drawMode.points.length < 2) {
-        appCallbacks.toast('An evacuation route requires at least 2 points.', 'err');
-        return;
-      }
+      if (drawMode.points.length < 2) { appCallbacks.toast('An evacuation route requires at least 2 points.', 'err'); return; }
       var coords = drawMode.points.map(function (p) { return [p[1], p[0]]; });
       geoJson = { type: 'Feature', properties: { name: name, layerType: drawMode.type }, geometry: { type: 'LineString', coordinates: coords } };
     }
 
     if (appCallbacks.onSaveLayer) {
-      appCallbacks.onSaveLayer({ layerType: drawMode.type, name: name, color: color, geoJson: geoJson }, function () {
-        cancelDraw();
-      });
+      appCallbacks.onSaveLayer({ layerType: drawMode.type, name: name, color: color, geoJson: geoJson }, function () { cancelDraw(); });
     }
   }
 
   function cancelDraw() {
     drawMode = null;
-    if (drawPreviewLayer && map) {
-      map.removeLayer(drawPreviewLayer);
-      drawPreviewLayer = null;
-    }
+    if (drawPreviewLayer && map) { map.removeLayer(drawPreviewLayer); drawPreviewLayer = null; }
     var box = document.getElementById('drawControlsBox');
     if (box) box.classList.add('hidden');
   }
@@ -472,9 +492,7 @@ window.ATRMap = (function () {
         var parsed = JSON.parse(reader.result);
         var layerName = file.name.replace(/\.(geo)?json$/i, '');
         if (appCallbacks.onSaveLayer) {
-          appCallbacks.onSaveLayer({ layerType: 'BOUNDARY', name: layerName, color: '#00f0ff', geoJson: parsed }, function () {
-            ev.target.value = '';
-          });
+          appCallbacks.onSaveLayer({ layerType: 'BOUNDARY', name: layerName, color: '#00f0ff', geoJson: parsed }, function () { ev.target.value = ''; });
         }
       } catch (e) {
         appCallbacks.toast('Invalid GeoJSON file: ' + e.message, 'err');
@@ -483,43 +501,25 @@ window.ATRMap = (function () {
     reader.readAsText(file);
   }
 
-  /* ---- GIS Exporters (GeoJSON / KML / CSV) ---- */
-
   function exportGeoJSON(state) {
     var features = [];
     (state.assets || []).forEach(function (a) {
       if (a.activeStatus === 'ACTIVE' && a.latitude !== '' && a.longitude !== '') {
         features.push({
           type: 'Feature',
-          properties: {
-            assetTag: a.assetTag,
-            category: a.category,
-            subType: a.subType,
-            location: a.location,
-            floor: a.floor,
-            status: a.lastStatus,
-            lastInspection: a.lastInspectionDate,
-            expiry: a.expirationDate
-          },
+          properties: { assetTag: a.assetTag, category: a.category, subType: a.subType, location: a.location, floor: a.floor, status: a.lastStatus, lastInspection: a.lastInspectionDate, expiry: a.expirationDate },
           geometry: { type: 'Point', coordinates: [Number(a.longitude), Number(a.latitude)] }
         });
       }
     });
     (state.mapLayers || []).forEach(function (lyr) {
       if (!lyr.geoJson) return;
-      if (lyr.geoJson.type === 'FeatureCollection' && Array.isArray(lyr.geoJson.features)) {
-        features = features.concat(lyr.geoJson.features);
-      } else if (lyr.geoJson.type === 'Feature') {
-        features.push(lyr.geoJson);
-      }
+      if (lyr.geoJson.type === 'FeatureCollection' && Array.isArray(lyr.geoJson.features)) features = features.concat(lyr.geoJson.features);
+      else if (lyr.geoJson.type === 'Feature') features.push(lyr.geoJson);
     });
     var fc = {
       type: 'FeatureCollection',
-      metadata: {
-        generator: 'A-Tracker v1.0.0',
-        attribution: state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026',
-        exportedAt: new Date().toISOString()
-      },
+      metadata: { generator: 'A-Tracker v1.1.0', attribution: state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026', exportedAt: new Date().toISOString() },
       features: features
     };
     downloadTextFile('SOS_GZ_A-Tracker_GIS.geojson', JSON.stringify(fc, null, 2), 'application/geo+json');
@@ -530,42 +530,21 @@ window.ATRMap = (function () {
     var placemarks = [];
     (state.assets || []).forEach(function (a) {
       if (a.activeStatus === 'ACTIVE' && a.latitude !== '' && a.longitude !== '') {
-        placemarks.push(
-          '    <Placemark>' +
-          '<name>' + escXml(a.assetTag) + '</name>' +
-          '<description>' + escXml(a.category + ' | ' + a.subType + ' | ' + a.location + ' (' + a.floor + ') | Status: ' + a.lastStatus) + '</description>' +
-          '<Point><coordinates>' + a.longitude + ',' + a.latitude + ',0</coordinates></Point>' +
-          '</Placemark>'
-        );
+        placemarks.push('    <Placemark><name>' + escXml(a.assetTag) + '</name><description>' + escXml(a.category + ' | ' + a.subType + ' | ' + a.location + ' (' + a.floor + ') | Status: ' + a.lastStatus) + '</description><Point><coordinates>' + a.longitude + ',' + a.latitude + ',0</coordinates></Point></Placemark>');
       }
     });
-
     (state.mapLayers || []).forEach(function (lyr) {
       if (!lyr.geoJson || !lyr.geoJson.geometry) return;
       var g = lyr.geoJson.geometry;
       if (g.type === 'LineString' && Array.isArray(g.coordinates)) {
-        var lineCoords = g.coordinates.map(function (c) { return c[0] + ',' + c[1] + ',0'; }).join(' ');
-        placemarks.push(
-          '    <Placemark><name>' + escXml(lyr.name) + '</name><LineString><coordinates>' + lineCoords + '</coordinates></LineString></Placemark>'
-        );
+        placemarks.push('    <Placemark><name>' + escXml(lyr.name) + '</name><LineString><coordinates>' + g.coordinates.map(function (c) { return c[0] + ',' + c[1] + ',0'; }).join(' ') + '</coordinates></LineString></Placemark>');
       } else if (g.type === 'Polygon' && Array.isArray(g.coordinates) && g.coordinates[0]) {
-        var polyCoords = g.coordinates[0].map(function (c) { return c[0] + ',' + c[1] + ',0'; }).join(' ');
-        placemarks.push(
-          '    <Placemark><name>' + escXml(lyr.name) + '</name><Polygon><outerBoundaryIs><LinearRing><coordinates>' + polyCoords + '</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>'
-        );
+        placemarks.push('    <Placemark><name>' + escXml(lyr.name) + '</name><Polygon><outerBoundaryIs><LinearRing><coordinates>' + g.coordinates[0].map(function (c) { return c[0] + ',' + c[1] + ',0'; }).join(' ') + '</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>');
       } else if (g.type === 'Point' && Array.isArray(g.coordinates)) {
-        placemarks.push(
-          '    <Placemark><name>' + escXml(lyr.name) + '</name><Point><coordinates>' + g.coordinates[0] + ',' + g.coordinates[1] + ',0</coordinates></Point></Placemark>'
-        );
+        placemarks.push('    <Placemark><name>' + escXml(lyr.name) + '</name><Point><coordinates>' + g.coordinates[0] + ',' + g.coordinates[1] + ',0</coordinates></Point></Placemark>');
       }
     });
-
-    var kml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-      '<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n' +
-      '    <name>SOS Gaza A-Tracker Security Assets &amp; Evacuation Map</name>\n' +
-      '    <description>' + escXml(state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026') + '</description>\n' +
-      placemarks.join('\n') + '\n  </Document>\n</kml>';
-
+    var kml = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n  <Document>\n    <name>SOS Gaza A-Tracker Security Assets &amp; Evacuation Map</name>\n    <description>' + escXml(state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026') + '</description>\n' + placemarks.join('\n') + '\n  </Document>\n</kml>';
     downloadTextFile('SOS_GZ_A-Tracker_Village_Map.kml', kml, 'application/vnd.google-earth.kml+xml');
     appCallbacks.toast('Exported KML for Google Earth / My Maps / Locus Map.', 'ok');
   }
@@ -574,10 +553,7 @@ window.ATRMap = (function () {
     var rows = [['Asset_Tag', 'Category', 'Sub_Type', 'Location', 'Floor', 'Status', 'Latitude', 'Longitude', 'GPS_Accuracy', 'Last_Inspection', 'Expiry']];
     (state.assets || []).forEach(function (a) {
       if (a.activeStatus === 'ACTIVE' && a.latitude !== '' && a.longitude !== '') {
-        rows.push([
-          a.assetTag, a.category, a.subType, a.location, a.floor,
-          a.lastStatus, a.latitude, a.longitude, a.gpsAccuracy, a.lastInspectionDate, a.expirationDate
-        ].map(csvEscape));
+        rows.push([a.assetTag, a.category, a.subType, a.location, a.floor, a.lastStatus, a.latitude, a.longitude, a.gpsAccuracy, a.lastInspectionDate, a.expirationDate].map(csvEscape));
       }
     });
     downloadTextFile('SOS_GZ_A-Tracker_Coordinates.csv', rows.map(function (r) { return r.join(','); }).join('\n'), 'text/csv;charset=utf-8');
@@ -586,37 +562,20 @@ window.ATRMap = (function () {
 
   function findAsset(tag) {
     if (!appStateRef || !appStateRef.assets) return null;
-    for (var i = 0; i < appStateRef.assets.length; i++) {
-      if (appStateRef.assets[i].assetTag === tag) return appStateRef.assets[i];
-    }
+    for (var i = 0; i < appStateRef.assets.length; i++) if (appStateRef.assets[i].assetTag === tag) return appStateRef.assets[i];
     return null;
   }
-
-  function setPinPreviewText(txt) {
-    var el = document.getElementById('mapPinPreview');
-    if (el) el.textContent = txt;
-  }
-
+  function setPinPreviewText(txt) { var el = document.getElementById('mapPinPreview'); if (el) el.textContent = txt; }
   function round6(n) { return Math.round(Number(n) * 1000000) / 1000000; }
   function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function escXml(s) { return esc(s).replace(/'/g, '&apos;'); }
-  function csvEscape(v) {
-    var s = String(v === null || v === undefined ? '' : v);
-    return (s.indexOf(',') !== -1 || s.indexOf('"') !== -1 || s.indexOf('\n') !== -1) ? ('"' + s.replace(/"/g, '""') + '"') : s;
-  }
+  function csvEscape(v) { var s = String(v === null || v === undefined ? '' : v); return (s.indexOf(',') !== -1 || s.indexOf('"') !== -1 || s.indexOf('\n') !== -1) ? ('"' + s.replace(/"/g, '""') + '"') : s; }
   function downloadTextFile(name, content, mime) {
     var blob = new Blob([content], { type: mime });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
 
-  return {
-    init: init,
-    refresh: refresh,
-    focusAndPinAsset: focusAndPinAsset
-  };
+  return { init: init, refresh: refresh, focusAndPinAsset: focusAndPinAsset };
 })();

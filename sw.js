@@ -1,5 +1,5 @@
-/* A-Tracker Service Worker — Offline Shell & Satellite Tile Caching */
-const CACHE_NAME = 'a-tracker-shell-v1.0.0';
+/* A-Tracker Service Worker v1.1.0 — Offline Shell & Map Tile Caching */
+const CACHE_NAME = 'a-tracker-shell-v1.1.0';
 const TILE_CACHE = 'a-tracker-tiles-v1';
 const CORE_ASSETS = [
   './',
@@ -30,10 +30,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = req.url;
-  // Never cache Google Apps Script API responses
   if (url.includes('script.google.com') || url.includes('script.googleusercontent.com')) return;
 
-  // Cache map tiles (Esri / Carto) with Cache-First strategy for offline field use
   if (url.includes('arcgisonline.com') || url.includes('basemaps.cartocdn.com')) {
     event.respondWith(
       caches.open(TILE_CACHE).then((cache) =>
@@ -49,7 +47,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with cache fallback for core app files & CDNs
   event.respondWith(
     fetch(req).then((resp) => {
       if (resp && resp.ok && (url.startsWith(self.location.origin) || url.includes('unpkg.com') || url.includes('cdnjs.cloudflare.com') || url.includes('cdn.jsdelivr.net'))) {

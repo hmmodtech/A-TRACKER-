@@ -1,7 +1,8 @@
 /**
  * ============================================================================
- * A-TRACKER — Core PWA Application Engine (app.js)
- * SOS Children's Villages Palestine — Gaza Fixed Security Assets System
+ * A-TRACKER v1.1.0 — Core PWA Application Engine (app.js)
+ * Features: Category Overview Cards -> Drill-down Units, Dual Theme (Dark/Light),
+ *           Edit Asset Modal, Mobile-First Layout, Progressive Inspection, GIS
  * Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026
  * ============================================================================
  */
@@ -12,7 +13,8 @@ window.ATRApp = (function () {
     SESSION: 'atr_session_v1',
     API_URL: 'atr_api_url_v1',
     CACHE: 'atr_bootstrap_cache_v1',
-    QUEUE: 'atr_offline_queue_v1'
+    QUEUE: 'atr_offline_queue_v1',
+    THEME: 'atr_theme_v1'
   };
 
   var state = {
@@ -30,6 +32,7 @@ window.ATRApp = (function () {
     qrSelected: new Set(),
     qrScanner: null,
     passportData: null,
+    activeDashCategory: null, // null = Category Cards Level 1 | 'ALL' or 'FE'/'SD'/'AL'/'CC' = Drilldown Level 2
     insp: resetInspObj()
   };
 
@@ -49,6 +52,7 @@ window.ATRApp = (function () {
   /* ============================ INITIALIZATION ============================ */
 
   document.addEventListener('DOMContentLoaded', function () {
+    applyTheme(localStorage.getItem(STORAGE.THEME) || 'dark', false);
     registerServiceWorker();
     bindGlobalEvents();
     updateNetworkBadge();
@@ -66,6 +70,30 @@ window.ATRApp = (function () {
       showLogin();
     }
   });
+
+  function applyTheme(theme, rerenderCharts) {
+    var t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+    localStorage.setItem(STORAGE.THEME, t);
+
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#ffffff' : '#080b10');
+
+    var icon = t === 'light' ? '\u263E' : '\u2600'; // Moon when light, Sun when dark
+    ['themeToggleBtn', 'loginThemeToggleBtn'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = icon;
+    });
+
+    if (rerenderCharts && state.assets.length > 0) {
+      renderCharts();
+    }
+  }
+
+  function toggleTheme() {
+    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+  }
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
@@ -118,11 +146,7 @@ window.ATRApp = (function () {
   }
 
   function loadSession() {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE.SESSION) || 'null');
-    } catch (e) {
-      return null;
-    }
+    try { return JSON.parse(localStorage.getItem(STORAGE.SESSION) || 'null'); } catch (e) { return null; }
   }
 
   function clearSession() {
@@ -134,9 +158,7 @@ window.ATRApp = (function () {
   function showLogin() {
     document.getElementById('appShell').classList.add('hidden');
     document.getElementById('loginView').classList.remove('hidden');
-    if (!getApiUrl()) {
-      document.getElementById('apiConfigDetails').open = true;
-    }
+    if (!getApiUrl()) document.getElementById('apiConfigDetails').open = true;
   }
 
   async function handleLoginSubmit(ev) {
@@ -206,29 +228,23 @@ window.ATRApp = (function () {
     state.matrix = data.matrix || {};
     state.kpis = data.kpis || {};
 
-    // Header & global footer branding
     var title = state.config.APP_TITLE || 'A-Tracker';
     document.getElementById('hdrAppTitle').textContent = title.toUpperCase();
     document.getElementById('hdrSiteName').textContent = state.config.SITE_NAME || 'SOS Gaza Village';
     document.getElementById('hdrUserName').textContent = state.user ? state.user.fullName : 'User';
     document.getElementById('hdrUserRole').textContent = state.user ? state.user.role : '';
+    document.getElementById('sideUserSummary').textContent = state.user ? (state.user.fullName + ' (' + state.user.role + ')') : 'SOS Gaza Security';
 
     var footerText = state.config.FOOTER_TEXT || window.ATR_CONFIG.DEFAULT_FOOTER;
-    document.querySelectorAll('[data-footer-text]').forEach(function (el) {
-      el.textContent = footerText;
-    });
+    document.querySelectorAll('[data-footer-text]').forEach(function (el) { el.textContent = footerText; });
 
     applyRoleVisibility();
     renderDashboard();
     initInspectionMeta();
     renderTagStudio();
     renderReportsView();
-    if (state.user && state.user.role === 'ADMIN') {
-      renderAdminStudio();
-    }
-    if (document.getElementById('view-map').classList.contains('active')) {
-      window.ATRMap.refresh(state);
-    }
+    if (state.user && state.user.role === 'ADMIN') renderAdminStudio();
+    if (document.getElementById('view-map').classList.contains('active')) window.ATRMap.refresh(state);
   }
 
   function applyRoleVisibility() {
@@ -241,17 +257,22 @@ window.ATRApp = (function () {
   }
 
   function handleDeepLinkTag() {
-    var params = new URLSearchParams(window.location.search);
-    var tag = params.get('tag');
+    var tag = new URLSearchParams(window.location.search).get('tag');
     if (tag) {
       var cleanTag = tag.trim().toUpperCase();
-      if (findAsset(cleanTag)) {
-        openPassport(cleanTag);
-      }
+      if (findAsset(cleanTag)) openPassport(cleanTag);
     }
   }
 
   /* ============================ NAVIGATION ============================ */
+
+  function toggleSidebar(forceState) {
+    var nav = document.getElementById('sidebarNav');
+    var bd = document.getElementById('sidebarBackdrop');
+    var open = forceState !== undefined ? forceState : !nav.classList.contains('open');
+    nav.classList.toggle('open', open);
+    bd.classList.toggle('hidden', !open);
+  }
 
   function switchView(viewName) {
     document.querySelectorAll('.nav-item').forEach(function (b) {
@@ -260,7 +281,7 @@ window.ATRApp = (function () {
     document.querySelectorAll('.view-pane').forEach(function (p) {
       p.classList.toggle('active', p.id === 'view-' + viewName);
     });
-    document.getElementById('sidebarNav').classList.remove('open');
+    toggleSidebar(false);
 
     if (viewName === 'map') {
       window.ATRMap.init(state, {
@@ -279,20 +300,20 @@ window.ATRApp = (function () {
     }
   }
 
-  /* ============================ VIEW 1: DASHBOARD & CARDS ============================ */
+  /* ============================ VIEW 1: DASHBOARD (CATEGORY CARDS -> DRILLDOWN) ============================ */
 
   function renderDashboard() {
     var k = state.kpis || {};
     document.getElementById('dashPeriodSub').textContent =
-      'Reporting Period: ' + (k.currentMonthKey || '') + ' | ' + (state.config.ORG_NAME || "SOS Children's Villages Palestine");
+      'Period: ' + (k.currentMonthKey || '') + ' | ' + (state.config.ORG_NAME || "SOS Children's Villages Palestine");
 
     var kpiDefs = [
-      { lbl: 'Active Assets', val: k.totalAssets || 0, sub: 'Registered units', accent: '#00f0ff' },
-      { lbl: 'Monthly Coverage', val: (k.monthlyCoveragePct || 0) + '%', sub: (k.inspectedThisMonth || 0) + ' / ' + (k.totalAssets || 0) + ' checked', accent: '#00f0ff' },
-      { lbl: 'Pure Compliance', val: (k.pureCompliancePct || 0) + '%', sub: (k.passedLatest || 0) + ' passed / ' + ((k.passedLatest || 0) + (k.failedLatest || 0)) + ' eval', accent: '#39ff14' },
-      { lbl: 'Action Needed', val: k.failedLatest || 0, sub: 'Critical failures', accent: '#ff3b5c' },
-      { lbl: 'Expiring <=30d', val: k.expiringSoon || 0, sub: 'Refill / service due', accent: '#ffb800' },
-      { lbl: 'GPS Pinned', val: (k.pinnedGPS || 0) + '/' + (k.totalAssets || 0), sub: 'Mapped on village GIS', accent: '#39ff14' }
+      { lbl: 'Active Assets', val: k.totalAssets || 0, sub: 'Registered units', accent: 'var(--cyan)' },
+      { lbl: 'Monthly Coverage', val: (k.monthlyCoveragePct || 0) + '%', sub: (k.inspectedThisMonth || 0) + '/' + (k.totalAssets || 0) + ' checked', accent: 'var(--cyan)' },
+      { lbl: 'Pure Compliance', val: (k.pureCompliancePct || 0) + '%', sub: (k.passedLatest || 0) + ' passed', accent: 'var(--green)' },
+      { lbl: 'Action Needed', val: k.failedLatest || 0, sub: 'Critical failures', accent: 'var(--red)' },
+      { lbl: 'Expiring <=30d', val: k.expiringSoon || 0, sub: 'Service due', accent: 'var(--amber)' },
+      { lbl: 'GPS Pinned', val: (k.pinnedGPS || 0) + '/' + (k.totalAssets || 0), sub: 'Village GIS', accent: 'var(--green)' }
     ];
 
     document.getElementById('kpiGrid').innerHTML = kpiDefs.map(function (item) {
@@ -302,12 +323,13 @@ window.ATRApp = (function () {
         '<div class="kpi-sub">' + item.sub + '</div></div>';
     }).join('');
 
-    // Populate filter dropdowns
+    // Populate drill-down filter dropdowns
     var catSel = document.getElementById('filterCategory');
     var prevCat = catSel.value;
     catSel.innerHTML = '<option value="ALL">All Categories</option>' +
       state.categories.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>'; }).join('');
-    if (prevCat) catSel.value = prevCat;
+    if (state.activeDashCategory) catSel.value = state.activeDashCategory;
+    else if (prevCat) catSel.value = prevCat;
 
     var locSel = document.getElementById('filterLocation');
     var prevLoc = locSel.value;
@@ -316,18 +338,127 @@ window.ATRApp = (function () {
       uniqueLocs.map(function (l) { return '<option value="' + esc(l) + '">' + esc(l) + '</option>'; }).join('');
     if (prevLoc) locSel.value = prevLoc;
 
+    renderCategoryCards();
     renderCharts();
+
+    if (state.activeDashCategory) {
+      document.getElementById('dashCategoriesLevel').classList.add('hidden');
+      document.getElementById('dashAssetsLevel').classList.remove('hidden');
+      updateDrilldownHeader();
+      renderAssetCards();
+    } else {
+      document.getElementById('dashCategoriesLevel').classList.remove('hidden');
+      document.getElementById('dashAssetsLevel').classList.add('hidden');
+    }
+  }
+
+  function renderCategoryCards() {
+    var grid = document.getElementById('categoryCardsGrid');
+    var activeAssets = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+    var isAdmin = state.user && state.user.role === 'ADMIN';
+    var canInspect = state.user && state.user.role !== 'VIEWER';
+
+    grid.innerHTML = state.categories.filter(function (c) { return c.active; }).map(function (c) {
+      var list = activeAssets.filter(function (a) { return a.category === c.code; });
+      var total = list.length;
+      var pass = list.filter(function (a) { return a.lastStatus === 'PASS'; }).length;
+      var fail = list.filter(function (a) { return a.lastStatus === 'FAIL'; }).length;
+      var pend = total - pass - fail;
+      var evalCnt = pass + fail;
+      var compPct = evalCnt > 0 ? Math.round((pass / evalCnt) * 1000) / 10 : 0;
+      var compLbl = evalCnt > 0 ? compPct + '%' : 'N/A';
+      var barColor = evalCnt === 0 ? '#64748b' : (compPct >= 80 ? 'var(--green)' : (compPct >= 50 ? 'var(--amber)' : 'var(--red)'));
+
+      // Sub-type summary string (e.g., "10 Powder (Manual) • 4 CO2 (Manual)")
+      var subMap = {};
+      list.forEach(function (a) { subMap[a.subType] = (subMap[a.subType] || 0) + 1; });
+      var subSummary = Object.keys(subMap).map(function (st) { return subMap[st] + ' ' + st; }).join(' • ') || 'No units registered yet';
+
+      return '<article class="cat-card" style="--cat-color:' + esc(c.color || '#00f0ff') + '">' +
+        '<div class="cat-card-head" onclick="window.ATRApp.openCategoryDrilldown(\'' + esc(c.code) + '\')">' +
+          '<div>' +
+            '<span class="cat-code-pill">' + esc(c.code) + '</span>' +
+            '<div class="cat-card-title">' + esc(c.name) + '</div>' +
+          '</div>' +
+          '<div class="cat-card-count">' + total + '<span>UNITS</span></div>' +
+        '</div>' +
+        '<div class="cat-subtypes">' + esc(subSummary) + '</div>' +
+        '<div>' +
+          '<div class="cat-comp-row"><span class="muted">Pure Compliance</span><span style="color:' + barColor + '">' + compLbl + '</span></div>' +
+          '<div class="mini-bar"><div class="mini-bar-fill" style="width:' + compPct + '%;background:' + barColor + '"></div></div>' +
+        '</div>' +
+        '<div class="cat-metrics-strip">' +
+          '<div><span class="cat-m-val" style="color:var(--green)">' + pass + '</span><span class="cat-m-lbl">Pass</span></div>' +
+          '<div><span class="cat-m-val" style="color:var(--red)">' + fail + '</span><span class="cat-m-lbl">Fail</span></div>' +
+          '<div><span class="cat-m-val">' + pend + '</span><span class="cat-m-lbl">Pending</span></div>' +
+        '</div>' +
+        '<div class="cat-card-actions">' +
+          '<button class="btn btn-sm btn-cyan" onclick="window.ATRApp.openCategoryDrilldown(\'' + esc(c.code) + '\')">Open Units (' + total + ')</button>' +
+          (isAdmin
+            ? '<button class="btn btn-sm btn-green" onclick="window.ATRApp.openAddAssetForCategory(\'' + esc(c.code) + '\')">+ Add New Asset</button>'
+            : (canInspect ? '<button class="btn btn-sm btn-green" onclick="window.ATRApp.startInspectionForCategory(\'' + esc(c.code) + '\')">+ Inspect</button>' : '')) +
+        '</div>' +
+      '</article>';
+    }).join('');
+  }
+
+  function openCategoryDrilldown(catCode) {
+    state.activeDashCategory = catCode;
+    document.getElementById('filterCategory').value = catCode;
+    document.getElementById('filterSearch').value = '';
+    document.getElementById('filterStatus').value = 'ALL';
+    document.getElementById('filterLocation').value = 'ALL';
+
+    document.getElementById('dashCategoriesLevel').classList.add('hidden');
+    document.getElementById('dashAssetsLevel').classList.remove('hidden');
+    updateDrilldownHeader();
     renderAssetCards();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function closeCategoryDrilldown() {
+    state.activeDashCategory = null;
+    document.getElementById('dashAssetsLevel').classList.add('hidden');
+    document.getElementById('dashCategoriesLevel').classList.remove('hidden');
+    renderCharts();
+  }
+
+  function updateDrilldownHeader() {
+    var code = state.activeDashCategory;
+    var titleEl = document.getElementById('drillCategoryTitle');
+    var subEl = document.getElementById('drillCategorySub');
+    if (code === 'ALL') {
+      titleEl.textContent = 'All Registered Security Assets';
+      subEl.textContent = 'Showing all categories across SOS Gaza Village';
+    } else {
+      var cat = state.categories.find(function (c) { return c.code === code; });
+      titleEl.textContent = cat ? (cat.code + ' — ' + cat.name) : code;
+      subEl.textContent = 'Individual units, compliance, GPS pin & quick actions';
+    }
+  }
+
+  function openAddAssetForCategory(catCode) {
+    switchView('tags');
+    var sel = document.getElementById('newAssetCategory');
+    if (sel && catCode && catCode !== 'ALL') sel.value = catCode;
+    document.getElementById('newAssetSubType').focus();
+  }
+
+  function startInspectionForCategory(catCode) {
+    switchView('inspect');
+    resetInspectionForm();
+    if (catCode && catCode !== 'ALL') selectInspCategory(catCode, false);
   }
 
   function renderCharts() {
     if (typeof Chart === 'undefined') return;
-    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+    var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    var tickColor = isLight ? '#334155' : '#94a3b8';
+    var gridColor = isLight ? '#e2e8f0' : '#162235';
+    var borderCol = isLight ? '#ffffff' : '#080b10';
 
-    var labels = [];
-    var passData = [];
-    var failData = [];
-    var pendData = [];
+    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+    var labels = [], passData = [], failData = [], pendData = [];
 
     state.categories.forEach(function (c) {
       var list = active.filter(function (a) { return a.category === c.code; });
@@ -339,48 +470,52 @@ window.ATRApp = (function () {
     });
 
     if (state.charts.cat) state.charts.cat.destroy();
-    var catCtx = document.getElementById('catChart').getContext('2d');
-    state.charts.cat = new Chart(catCtx, {
-      type: 'bar',
-      data: {
-        labels: labels,
-        datasets: [
-          { label: 'PASS', data: passData, backgroundColor: 'rgba(57, 255, 20, 0.75)' },
-          { label: 'FAIL', data: failData, backgroundColor: 'rgba(255, 59, 92, 0.8)' },
-          { label: 'PENDING', data: pendData, backgroundColor: 'rgba(100, 116, 139, 0.65)' }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          x: { stacked: true, ticks: { color: '#94a3b8' }, grid: { color: '#162235' } },
-          y: { stacked: true, beginAtZero: true, ticks: { color: '#94a3b8', precision: 0 }, grid: { color: '#162235' } }
+    var catCanvas = document.getElementById('catChart');
+    if (catCanvas) {
+      state.charts.cat = new Chart(catCanvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'PASS', data: passData, backgroundColor: isLight ? '#15803d' : 'rgba(57, 255, 20, 0.78)' },
+            { label: 'FAIL', data: failData, backgroundColor: isLight ? '#dc2626' : 'rgba(255, 59, 92, 0.85)' },
+            { label: 'PENDING', data: pendData, backgroundColor: isLight ? '#94a3b8' : 'rgba(100, 116, 139, 0.65)' }
+          ]
         },
-        plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } }
-      }
-    });
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { stacked: true, ticks: { color: tickColor }, grid: { color: gridColor } },
+            y: { stacked: true, beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
+          },
+          plugins: { legend: { labels: { color: tickColor, font: { size: 11 } } } }
+        }
+      });
+    }
 
     if (state.charts.status) state.charts.status.destroy();
-    var stCtx = document.getElementById('statusChart').getContext('2d');
-    state.charts.status = new Chart(stCtx, {
-      type: 'doughnut',
-      data: {
-        labels: ['PASS', 'FAIL', 'PENDING'],
-        datasets: [{
-          data: [state.kpis.passedLatest || 0, state.kpis.failedLatest || 0, state.kpis.pendingLatest || 0],
-          backgroundColor: ['#39ff14', '#ff3b5c', '#475569'],
-          borderColor: '#080b10',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '64%',
-        plugins: { legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 11 } } } }
-      }
-    });
+    var stCanvas = document.getElementById('statusChart');
+    if (stCanvas) {
+      state.charts.status = new Chart(stCanvas.getContext('2d'), {
+        type: 'doughnut',
+        data: {
+          labels: ['PASS', 'FAIL', 'PENDING'],
+          datasets: [{
+            data: [state.kpis.passedLatest || 0, state.kpis.failedLatest || 0, state.kpis.pendingLatest || 0],
+            backgroundColor: [isLight ? '#15803d' : '#39ff14', isLight ? '#dc2626' : '#ff3b5c', isLight ? '#94a3b8' : '#475569'],
+            borderColor: borderCol,
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '64%',
+          plugins: { legend: { position: 'right', labels: { color: tickColor, font: { size: 11 } } } }
+        }
+      });
+    }
   }
 
   function renderAssetCards() {
@@ -407,6 +542,7 @@ window.ATRApp = (function () {
 
     document.getElementById('filterCountBadge').textContent = filtered.length + ' Assets';
     var canInspect = state.user && state.user.role !== 'VIEWER';
+    var isAdmin = state.user && state.user.role === 'ADMIN';
 
     var grid = document.getElementById('assetCardsGrid');
     if (filtered.length === 0) {
@@ -419,7 +555,7 @@ window.ATRApp = (function () {
       var badgeCls = stLower === 'pass' ? 'badge-pass' : (stLower === 'fail' ? 'badge-fail' : 'badge-pending');
       var compPct = a.compliancePct === null ? 0 : a.compliancePct;
       var compLbl = a.compliancePct === null ? 'N/A' : compPct + '%';
-      var barColor = compPct >= 80 ? '#39ff14' : (compPct >= 50 ? '#ffb800' : '#ff3b5c');
+      var barColor = a.compliancePct === null ? '#64748b' : (compPct >= 80 ? 'var(--green)' : (compPct >= 50 ? 'var(--amber)' : 'var(--red)'));
       var expText = a.daysToExpiry !== '' ? (a.daysToExpiry + 'd') : 'TBD';
       var expWarn = a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30;
       var hasGps = a.latitude !== '' && a.longitude !== '';
@@ -432,23 +568,51 @@ window.ATRApp = (function () {
             '<span class="badge ' + badgeCls + '">' + esc(a.lastStatus) + '</span>' +
           '</div>' +
         '</div>' +
-        '<div class="card-meta"><b>' + esc(a.category) + '</b> &bull; ' + esc(a.subType) +
+        '<div class="card-meta"><b>' + esc(a.subType) + '</b>' +
           (a.sizeSpecs && a.sizeSpecs !== 'TBD' ? ' <span class="muted">(' + esc(a.sizeSpecs) + ')</span>' : '') +
           '<div class="card-loc">' + esc(a.location) + ' <span class="mono-text">[' + esc(a.floor) + ']</span></div>' +
         '</div>' +
         '<div class="card-stats">' +
           '<div><span class="card-stat-lbl">Compliance</span><span class="card-stat-val">' + compLbl + '</span></div>' +
           '<div><span class="card-stat-lbl">Last Check</span><span class="card-stat-val">' + esc(a.lastInspectionDate || 'Never') + '</span></div>' +
-          '<div><span class="card-stat-lbl">GPS Pin</span><span class="card-stat-val" style="color:' + (hasGps ? '#39ff14' : '#ffb800') + '">' + (hasGps ? 'PINNED' : 'MISSING') + '</span></div>' +
+          '<div><span class="card-stat-lbl">GPS Pin</span><span class="card-stat-val" style="color:' + (hasGps ? 'var(--green)' : 'var(--amber)') + '">' + (hasGps ? 'PINNED' : 'MISSING') + '</span></div>' +
         '</div>' +
         '<div class="mini-bar"><div class="mini-bar-fill" style="width:' + compPct + '%;background:' + barColor + '"></div></div>' +
         '<div class="card-actions">' +
           (canInspect ? '<button class="btn btn-xs btn-green" onclick="window.ATRApp.startInspectionForTag(\'' + esc(a.assetTag) + '\')">+ Inspect</button>' : '') +
           '<button class="btn btn-xs btn-cyan" onclick="window.ATRApp.openPassport(\'' + esc(a.assetTag) + '\')">Report</button>' +
-          (canInspect ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openPinOnMap(\'' + esc(a.assetTag) + '\')">GPS</button>' : '') +
+          (canInspect ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openPinOnMap(\'' + esc(a.assetTag) + '\')">GPS Pin</button>' : '') +
+          (isAdmin ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openEditAssetModal(\'' + esc(a.assetTag) + '\')">Edit</button>' : '') +
         '</div>' +
       '</article>';
     }).join('');
+  }
+
+  function openEditAssetModal(tag) {
+    var a = findAsset(tag);
+    if (!a) return;
+    document.getElementById('editAssetModalTitle').textContent = 'Edit Asset — ' + a.assetTag;
+    document.getElementById('eaTag').value = a.assetTag;
+    document.getElementById('eaSubType').value = a.subType;
+
+    var locSel = document.getElementById('eaLocation');
+    locSel.innerHTML = state.locations.filter(function (l) { return l.active; }).map(function (l) {
+      return '<option value="' + esc(l.name) + '">' + esc(l.name) + '</option>';
+    }).join('');
+    if (!Array.from(locSel.options).some(function (o) { return o.value === a.location; })) {
+      var extra = document.createElement('option');
+      extra.value = a.location; extra.textContent = a.location;
+      locSel.appendChild(extra);
+    }
+    locSel.value = a.location;
+
+    document.getElementById('eaFloor').value = a.floor || 'Outdoor';
+    document.getElementById('eaSize').value = a.sizeSpecs || '';
+    document.getElementById('eaExpiry').value = a.expirationDate || '';
+    document.getElementById('eaNextMaint').value = a.nextMaintenance || '';
+    document.getElementById('eaStatus').value = a.activeStatus || 'ACTIVE';
+    document.getElementById('eaNotes').value = a.notes || '';
+    document.getElementById('editAssetModal').classList.remove('hidden');
   }
 
   /* ============================ VIEW 2: PROGRESSIVE INSPECTION ============================ */
@@ -482,14 +646,10 @@ window.ATRApp = (function () {
 
   function startInspectionForTag(tag) {
     var asset = findAsset(tag);
-    if (!asset) {
-      toast('Asset not found: ' + tag, 'err');
-      return;
-    }
+    if (!asset) { toast('Asset not found: ' + tag, 'err'); return; }
     closeModal('passportModal');
     switchView('inspect');
     resetInspectionForm();
-
     selectInspCategory(asset.category, true);
     selectInspLocation(asset.location, true);
     selectInspAsset(asset.assetTag);
@@ -508,9 +668,7 @@ window.ATRApp = (function () {
     }).join('');
 
     box.querySelectorAll('[data-insp-cat]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        selectInspCategory(btn.getAttribute('data-insp-cat'), false);
-      });
+      btn.addEventListener('click', function () { selectInspCategory(btn.getAttribute('data-insp-cat'), false); });
     });
   }
 
@@ -536,7 +694,6 @@ window.ATRApp = (function () {
     var search = (document.getElementById('inspLocSearch').value || '').trim().toLowerCase();
     var box = document.getElementById('inspLocationChoices');
 
-    // Prioritize locations that contain assets of the chosen category, plus all active locations
     var catLocSet = new Set(
       state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && a.category === state.insp.category; })
         .map(function (a) { return a.location; })
@@ -545,10 +702,7 @@ window.ATRApp = (function () {
       Array.from(catLocSet).concat(state.locations.filter(function (l) { return l.active; }).map(function (l) { return l.name; }))
     ));
 
-    var filtered = allLocNames.filter(function (name) {
-      return !search || name.toLowerCase().indexOf(search) !== -1;
-    });
-
+    var filtered = allLocNames.filter(function (name) { return !search || name.toLowerCase().indexOf(search) !== -1; });
     box.innerHTML = filtered.map(function (name) {
       var sel = state.insp.location === name ? ' selected' : '';
       var hasUnits = catLocSet.has(name);
@@ -558,9 +712,7 @@ window.ATRApp = (function () {
     }).join('');
 
     box.querySelectorAll('[data-insp-loc]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        selectInspLocation(btn.getAttribute('data-insp-loc'), false);
-      });
+      btn.addEventListener('click', function () { selectInspLocation(btn.getAttribute('data-insp-loc'), false); });
     });
   }
 
@@ -568,7 +720,6 @@ window.ATRApp = (function () {
     state.insp.location = locName;
     state.insp.assetTag = '';
     renderInspectionLocations();
-
     document.getElementById('stepAssetCard').classList.remove('hidden');
     renderInspectionAssetChoices();
     updateInspectionProgress();
@@ -598,15 +749,10 @@ window.ATRApp = (function () {
     }).join('');
 
     box.querySelectorAll('[data-insp-tag]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        selectInspAsset(btn.getAttribute('data-insp-tag'));
-      });
+      btn.addEventListener('click', function () { selectInspAsset(btn.getAttribute('data-insp-tag')); });
     });
 
-    // Auto-select if exactly 1 asset matches this location
-    if (exact.length === 1 && !state.insp.assetTag) {
-      selectInspAsset(exact[0].assetTag);
-    }
+    if (exact.length === 1 && !state.insp.assetTag) selectInspAsset(exact[0].assetTag);
   }
 
   function selectInspAsset(tag) {
@@ -615,7 +761,6 @@ window.ATRApp = (function () {
     state.insp.assetTag = tag;
     state.insp.answers = {};
 
-    // Pre-populate known fixed fields for faster monthly checks (still editable)
     if (asset.expirationDate) state.insp.answers.Q_FE_002 = asset.expirationDate;
     if (asset.sizeSpecs && asset.sizeSpecs !== 'TBD') state.insp.answers.Q_FE_003 = asset.sizeSpecs;
     if (asset.subType) {
@@ -634,9 +779,7 @@ window.ATRApp = (function () {
       state.insp.gpsAccuracy = asset.gpsAccuracy || 'Saved Pin';
       document.getElementById('inspGpsDisplay').textContent = asset.latitude + ', ' + asset.longitude + ' (' + state.insp.gpsAccuracy + ')';
     } else {
-      state.insp.latitude = '';
-      state.insp.longitude = '';
-      state.insp.gpsAccuracy = '';
+      state.insp.latitude = ''; state.insp.longitude = ''; state.insp.gpsAccuracy = '';
       document.getElementById('inspGpsDisplay').textContent = 'No coordinates saved yet';
     }
 
@@ -681,30 +824,23 @@ window.ATRApp = (function () {
       var showCond = shouldShowConditional(q, val);
       var condHtml = (q.condTrigger && q.condTrigger.length > 0)
         ? '<div class="cond-comment-box' + (showCond ? '' : ' hidden') + '" id="cond_' + esc(q.id) + '">' +
-          '<label class="hint-text" style="color:var(--amber);font-weight:700;">' + esc(q.condLabel || 'Comments / Details') + ' (Required for this answer)</label>' +
+          '<label class="hint-text" style="color:var(--amber);font-weight:700;">' + esc(q.condLabel || 'Comments / Details') + ' (Required)</label>' +
           '<input type="text" data-qcond="' + esc(q.id) + '" value="' + esc(state.insp.answers[q.id + '__comment'] || '') + '" placeholder="Enter details..." ' + (showCond ? 'required' : '') + '>' +
           '</div>'
         : '';
 
       return '<div class="glass-panel q-card' + (q.isCritical ? ' q-critical' : '') + '" id="qcard_' + esc(q.id) + '">' +
-        '<div class="q-head">' +
-          '<div class="q-title">' + (idx + 1) + '. ' + esc(q.label) + (q.required ? ' <span style="color:var(--red)">*</span>' : '') + '</div>' +
-          (q.isCritical ? '<span class="crit-pill">CRITICAL</span>' : '') +
-        '</div>' +
-        inputHtml + condHtml +
-      '</div>';
+        '<div class="q-head"><div class="q-title">' + (idx + 1) + '. ' + esc(q.label) + (q.required ? ' <span style="color:var(--red)">*</span>' : '') + '</div>' +
+        (q.isCritical ? '<span class="crit-pill">CRITICAL</span>' : '') + '</div>' + inputHtml + condHtml + '</div>';
     }).join('');
 
-    // Wire choice buttons with progressive auto-scroll to next question
     container.querySelectorAll('[data-qid]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var qid = btn.getAttribute('data-qid');
-        var opt = btn.getAttribute('data-opt');
+        var qid = btn.getAttribute('data-qid'), opt = btn.getAttribute('data-opt');
         state.insp.answers[qid] = opt;
         renderDynamicQuestions(category);
         updateInspectionProgress();
         updateLiveVerdict();
-
         var qObj = qs.find(function (x) { return x.id === qid; });
         if (qObj && !shouldShowConditional(qObj, opt)) {
           var nextIdx = qs.indexOf(qObj) + 1;
@@ -716,25 +852,20 @@ window.ATRApp = (function () {
     container.querySelectorAll('[data-qchk]').forEach(function (chk) {
       chk.addEventListener('change', function () {
         var qid = chk.getAttribute('data-qchk');
-        var checked = Array.from(container.querySelectorAll('[data-qchk="' + qid + '"]:checked')).map(function (c) { return c.value; });
-        state.insp.answers[qid] = checked;
-        updateInspectionProgress();
-        updateLiveVerdict();
+        state.insp.answers[qid] = Array.from(container.querySelectorAll('[data-qchk="' + qid + '"]:checked')).map(function (c) { return c.value; });
+        updateInspectionProgress(); updateLiveVerdict();
       });
     });
 
     container.querySelectorAll('[data-qinput]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         state.insp.answers[inp.getAttribute('data-qinput')] = inp.value;
-        updateInspectionProgress();
-        updateLiveVerdict();
+        updateInspectionProgress(); updateLiveVerdict();
       });
     });
 
     container.querySelectorAll('[data-qcond]').forEach(function (inp) {
-      inp.addEventListener('input', function () {
-        state.insp.answers[inp.getAttribute('data-qcond') + '__comment'] = inp.value;
-      });
+      inp.addEventListener('input', function () { state.insp.answers[inp.getAttribute('data-qcond') + '__comment'] = inp.value; });
     });
   }
 
@@ -745,8 +876,7 @@ window.ATRApp = (function () {
   }
 
   function updateInspectionProgress() {
-    var pct = 0;
-    var label = 'Step 1: Select Asset Category';
+    var pct = 0, label = 'Step 1: Select Asset Category';
     if (state.insp.category) { pct = 20; label = 'Step 2 & 3: Confirm Date & Select Location'; }
     if (state.insp.location) { pct = 35; label = 'Step 4: Select Asset Tag & Photo'; }
     if (state.insp.assetTag) {
@@ -756,7 +886,7 @@ window.ATRApp = (function () {
         return Array.isArray(v) ? v.length > 0 : (v !== undefined && String(v).trim() !== '');
       }).length;
       pct = 40 + (qs.length > 0 ? Math.round((answered / qs.length) * 60) : 60);
-      label = 'Checklist Progress: ' + answered + ' / ' + qs.length + ' required questions completed';
+      label = 'Checklist: ' + answered + ' / ' + qs.length + ' required questions';
     }
     document.getElementById('inspProgressFill').style.width = pct + '%';
     document.getElementById('inspProgressPct').textContent = pct + '%';
@@ -770,19 +900,13 @@ window.ATRApp = (function () {
     var fails = [];
     qs.forEach(function (q) {
       var v = state.insp.answers[q.id];
-      if (v && (q.failValues || []).indexOf(String(v)) !== -1) {
-        fails.push(q.label + ' (' + v + ')');
-      }
+      if (v && (q.failValues || []).indexOf(String(v)) !== -1) fails.push(q.label + ' (' + v + ')');
     });
     if (fails.length > 0) {
-      el.style.background = 'rgba(255,59,92,0.16)';
-      el.style.border = '1px solid var(--red)';
-      el.style.color = '#ff8598';
+      el.style.background = 'var(--red-soft)'; el.style.border = '1px solid var(--red)'; el.style.color = 'var(--red)';
       el.textContent = 'LIVE VERDICT: FAIL — ' + fails.length + ' Critical Issue(s): ' + fails.join(' | ');
     } else {
-      el.style.background = 'rgba(57,255,20,0.12)';
-      el.style.border = '1px solid var(--green)';
-      el.style.color = 'var(--green)';
+      el.style.background = 'var(--green-soft)'; el.style.border = '1px solid var(--green)'; el.style.color = 'var(--green)';
       el.textContent = 'LIVE VERDICT: PASS — All evaluated critical checks compliant';
     }
   }
@@ -809,8 +933,7 @@ window.ATRApp = (function () {
           else { w = Math.round(w * maxDim / h); h = maxDim; }
         }
         var canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
+        canvas.width = w; canvas.height = h;
         canvas.getContext('2d').drawImage(img, 0, 0, w, h);
         callback(canvas.toDataURL('image/jpeg', quality));
       };
@@ -821,16 +944,11 @@ window.ATRApp = (function () {
 
   async function handleInspectionSubmit(ev) {
     ev.preventDefault();
-    if (!state.insp.assetTag) {
-      toast('Please select an Asset Tag first.', 'err');
-      return;
-    }
+    if (!state.insp.assetTag) { toast('Please select an Asset Tag first.', 'err'); return; }
 
-    // Validate required dynamic questions
     var qs = state.questions.filter(function (q) { return q.category === state.insp.category && q.active; });
     for (var i = 0; i < qs.length; i++) {
-      var q = qs[i];
-      var val = state.insp.answers[q.id];
+      var q = qs[i], val = state.insp.answers[q.id];
       if (q.required && (!val || (Array.isArray(val) && val.length === 0))) {
         toast('Missing required answer: ' + q.label, 'err');
         scrollSmooth('qcard_' + q.id);
@@ -881,44 +999,33 @@ window.ATRApp = (function () {
     }
   }
 
-  /* ---- Offline Queue Engine ---- */
+  /* ---- Offline Queue ---- */
 
   function getOfflineQueue() {
     try { return JSON.parse(localStorage.getItem(STORAGE.QUEUE) || '[]'); } catch (e) { return []; }
   }
-
   function enqueueOfflineInspection(item) {
-    var q = getOfflineQueue();
-    q.push(item);
+    var q = getOfflineQueue(); q.push(item);
     localStorage.setItem(STORAGE.QUEUE, JSON.stringify(q));
     updateOfflineQueueBadge();
   }
-
   function updateOfflineQueueBadge() {
     var q = getOfflineQueue();
-    var btn = document.getElementById('syncQueueBtn');
     document.getElementById('offlineQueueCount').textContent = q.length;
-    btn.classList.toggle('hidden', q.length === 0);
+    document.getElementById('syncQueueBtn').classList.toggle('hidden', q.length === 0);
   }
-
   async function syncOfflineQueueNow() {
     var q = getOfflineQueue();
     if (q.length === 0) return;
-    if (!navigator.onLine) {
-      toast('Still offline. Connect to internet to sync.', 'err');
-      return;
-    }
+    if (!navigator.onLine) { toast('Still offline. Connect to internet to sync.', 'err'); return; }
     try {
       var res = await apiCall('syncOfflineQueue', { items: q });
       var failedIds = new Set(res.results.filter(function (r) { return !r.ok; }).map(function (r) { return r.clientId; }));
-      var remaining = q.filter(function (item) { return failedIds.has(item.clientId); });
-      localStorage.setItem(STORAGE.QUEUE, JSON.stringify(remaining));
+      localStorage.setItem(STORAGE.QUEUE, JSON.stringify(q.filter(function (item) { return failedIds.has(item.clientId); })));
       updateOfflineQueueBadge();
       toast('Synced ' + res.synced + ' / ' + res.total + ' offline inspection(s).', 'ok');
       await loadBootstrap(true);
-    } catch (err) {
-      toast('Queue sync failed: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Queue sync failed: ' + err.message, 'err'); }
   }
 
   /* ============================ MAP CALLBACKS ============================ */
@@ -927,25 +1034,15 @@ window.ATRApp = (function () {
     switchView('map');
     setTimeout(function () { window.ATRMap.focusAndPinAsset(tag, null); }, 250);
   }
-
   async function saveMapPinToServer(pin, onDone) {
     try {
-      await apiCall('updateAssetGPS', {
-        assetTag: pin.tag,
-        latitude: pin.lat,
-        longitude: pin.lng,
-        gpsAccuracy: pin.accuracy,
-        floor: pin.floor
-      });
+      await apiCall('updateAssetGPS', { assetTag: pin.tag, latitude: pin.lat, longitude: pin.lng, gpsAccuracy: pin.accuracy, floor: pin.floor });
       toast('Saved GPS coordinates for ' + pin.tag + '!', 'ok');
       if (onDone) onDone();
       await loadBootstrap(true);
       window.ATRMap.refresh(state);
-    } catch (err) {
-      toast('Failed to save GPS: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Failed to save GPS: ' + err.message, 'err'); }
   }
-
   async function saveMapLayerToServer(layerObj, onDone) {
     try {
       await apiCall('saveMapLayer', layerObj);
@@ -953,11 +1050,8 @@ window.ATRApp = (function () {
       if (onDone) onDone();
       await loadBootstrap(true);
       window.ATRMap.refresh(state);
-    } catch (err) {
-      toast('Failed to save map layer: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Failed to save map layer: ' + err.message, 'err'); }
   }
-
   async function deleteMapLayerOnServer(layerId) {
     if (!confirm('Delete this map layer permanently?')) return;
     try {
@@ -965,9 +1059,7 @@ window.ATRApp = (function () {
       toast('Map layer deleted.', 'ok');
       await loadBootstrap(true);
       window.ATRMap.refresh(state);
-    } catch (err) {
-      toast('Delete failed: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Delete failed: ' + err.message, 'err'); }
   }
 
   /* ============================ VIEW 4: TAG & QR STUDIO ============================ */
@@ -978,9 +1070,11 @@ window.ATRApp = (function () {
     var locSel = document.getElementById('newAssetLocation');
 
     if (catSel) {
+      var prevNewCat = catSel.value;
       catSel.innerHTML = state.categories.filter(function (c) { return c.active; }).map(function (c) {
         return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + ' (Next #' + c.nextNumber + ')</option>';
       }).join('');
+      if (prevNewCat) catSel.value = prevNewCat;
     }
     if (qrCat) {
       var prev = qrCat.value;
@@ -998,21 +1092,17 @@ window.ATRApp = (function () {
 
   function renderQrSelectorAndGrid() {
     var cat = (document.getElementById('qrCatFilter') || {}).value || 'ALL';
-    var active = state.assets.filter(function (a) {
-      return a.activeStatus === 'ACTIVE' && (cat === 'ALL' || a.category === cat);
-    });
+    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && (cat === 'ALL' || a.category === cat); });
 
     var chipBox = document.getElementById('qrTagSelector');
     chipBox.innerHTML = active.map(function (a) {
-      var on = state.qrSelected.has(a.assetTag) ? ' active' : '';
-      return '<button type="button" class="qr-chip' + on + '" data-qr-chip="' + esc(a.assetTag) + '">' + esc(a.assetTag) + '</button>';
+      return '<button type="button" class="qr-chip' + (state.qrSelected.has(a.assetTag) ? ' active' : '') + '" data-qr-chip="' + esc(a.assetTag) + '">' + esc(a.assetTag) + '</button>';
     }).join('');
 
     chipBox.querySelectorAll('[data-qr-chip]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var t = btn.getAttribute('data-qr-chip');
-        if (state.qrSelected.has(t)) state.qrSelected.delete(t);
-        else state.qrSelected.add(t);
+        if (state.qrSelected.has(t)) state.qrSelected.delete(t); else state.qrSelected.add(t);
         renderQrSelectorAndGrid();
       });
     });
@@ -1026,26 +1116,17 @@ window.ATRApp = (function () {
 
     var baseUrl = (state.config.FRONTEND_BASE_URL || (window.location.origin + window.location.pathname)).replace(/\?.*$/, '');
     preview.innerHTML = selectedAssets.map(function (a) {
-      return '<div class="qr-sticker">' +
-        '<div class="qr-sticker-org">SOS GAZA — SECURITY ASSET</div>' +
+      return '<div class="qr-sticker"><div class="qr-sticker-org">SOS GAZA — SECURITY ASSET</div>' +
         '<div class="qr-sticker-tag">' + esc(a.assetTag) + '</div>' +
         '<div class="qr-sticker-qr" id="qr_box_' + esc(a.assetTag) + '"></div>' +
         '<div class="qr-sticker-meta">' + esc(a.category) + ' | ' + esc(a.subType) + '</div>' +
-        '<div class="qr-sticker-loc">' + esc(a.location) + '</div>' +
-      '</div>';
+        '<div class="qr-sticker-loc">' + esc(a.location) + '</div></div>';
     }).join('');
 
     if (typeof QRCode !== 'undefined') {
       selectedAssets.forEach(function (a) {
         var el = document.getElementById('qr_box_' + a.assetTag);
-        if (el) {
-          new QRCode(el, {
-            text: baseUrl + '?tag=' + encodeURIComponent(a.assetTag),
-            width: 108,
-            height: 108,
-            correctLevel: QRCode.CorrectLevel.M
-          });
-        }
+        if (el) new QRCode(el, { text: baseUrl + '?tag=' + encodeURIComponent(a.assetTag), width: 108, height: 108, correctLevel: QRCode.CorrectLevel.M });
       });
     }
   }
@@ -1068,18 +1149,14 @@ window.ATRApp = (function () {
       document.getElementById('createAssetForm').reset();
       state.qrSelected.add(res.assetTag);
       await loadBootstrap(true);
-    } catch (err) {
-      toast('Failed to create asset: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Failed to create asset: ' + err.message, 'err'); }
   }
 
   /* ============================ VIEW 5: REPORTS, SHAREPOINT & OUTLOOK EMAIL ============================ */
 
   function renderReportsView() {
     var mInp = document.getElementById('reportMonthInput');
-    if (mInp && !mInp.value) {
-      mInp.value = state.kpis.currentMonthKey || new Date().toISOString().slice(0, 7);
-    }
+    if (mInp && !mInp.value) mInp.value = state.kpis.currentMonthKey || new Date().toISOString().slice(0, 7);
     buildOutlookEmailPreview();
   }
 
@@ -1091,8 +1168,8 @@ window.ATRApp = (function () {
     var failed = active.filter(function (a) { return a.lastStatus === 'FAIL'; });
     var expiring = active.filter(function (a) { return a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30; });
 
-    var subj = (state.config.EMAIL_SUBJECT_PREFIX || '[SOS Gaza Security] Monthly Fixed Assets Compliance Report') + ' — ' + monthKey;
-    document.getElementById('emailSubjectPreview').value = subj;
+    document.getElementById('emailSubjectPreview').value =
+      (state.config.EMAIL_SUBJECT_PREFIX || '[SOS Gaza Security] Monthly Fixed Assets Compliance Report') + ' — ' + monthKey;
 
     var catRows = state.categories.map(function (c) {
       var list = active.filter(function (a) { return a.category === c.code; });
@@ -1114,17 +1191,12 @@ window.ATRApp = (function () {
         (includeGps ? '<th style="padding:6px;text-align:left;">Map</th>' : '') + '</tr></thead><tbody>' +
         failed.map(function (a) {
           var mapCell = includeGps ? '<td style="padding:6px;border:1px solid #e5e7eb;">' + (a.latitude !== '' ? '<a href="https://www.google.com/maps?q=' + a.latitude + ',' + a.longitude + '">Open</a>' : '—') + '</td>' : '';
-          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;"><b>' + esc(a.assetTag) + '</b></td>' +
-            '<td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.subType) + '</td>' +
-            '<td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.location) + '</td>' +
-            '<td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.lastInspectionDate || '—') + '</td>' + mapCell + '</tr>';
+          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;"><b>' + esc(a.assetTag) + '</b></td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.subType) + '</td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.location) + '</td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.lastInspectionDate || '—') + '</td>' + mapCell + '</tr>';
         }).join('') + '</tbody></table>';
 
     var expHtml = expiring.length === 0 ? '' :
       '<h4 style="color:#b45309;margin:12px 0 6px;">Assets Expiring Within 30 Days (' + expiring.length + ')</h4><ul>' +
-      expiring.map(function (a) {
-        return '<li><b>' + esc(a.assetTag) + '</b> (' + esc(a.subType) + ' — ' + esc(a.location) + '): Expires <b>' + esc(a.expirationDate) + '</b> (' + a.daysToExpiry + ' days)</li>';
-      }).join('') + '</ul>';
+      expiring.map(function (a) { return '<li><b>' + esc(a.assetTag) + '</b> (' + esc(a.subType) + ' — ' + esc(a.location) + '): Expires <b>' + esc(a.expirationDate) + '</b> (' + a.daysToExpiry + ' days)</li>'; }).join('') + '</ul>';
 
     var intro = esc(state.config.EMAIL_INTRO || 'Dear Management Team,').replace(/\n/g, '<br>');
     var sig = esc(state.config.EMAIL_SIGNATURE || 'Best regards,\nAhmad Abu Jami').replace(/\n/g, '<br>');
@@ -1133,46 +1205,35 @@ window.ATRApp = (function () {
     document.getElementById('emailHtmlPreview').innerHTML =
       '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:13px;line-height:1.5;">' +
       '<p>' + intro + '</p>' +
-      '<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;">' +
-        '<tr>' +
-          '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;">' + (k.totalAssets || 0) + '</div><div style="font-size:10px;color:#475569;">ACTIVE ASSETS</div></td>' +
-          '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#005691;">' + (k.monthlyCoveragePct || 0) + '%</div><div style="font-size:10px;color:#475569;">MONTHLY COVERAGE</div></td>' +
-          '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#15803d;">' + (k.pureCompliancePct || 0) + '%</div><div style="font-size:10px;color:#475569;">PURE COMPLIANCE</div></td>' +
-          '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#b91c1c;">' + (k.failedLatest || 0) + '</div><div style="font-size:10px;color:#475569;">ACTION NEEDED</div></td>' +
-        '</tr>' +
-      '</table>' +
+      '<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;"><tr>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;">' + (k.totalAssets || 0) + '</div><div style="font-size:10px;color:#475569;">ACTIVE ASSETS</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#005691;">' + (k.monthlyCoveragePct || 0) + '%</div><div style="font-size:10px;color:#475569;">MONTHLY COVERAGE</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#15803d;">' + (k.pureCompliancePct || 0) + '%</div><div style="font-size:10px;color:#475569;">PURE COMPLIANCE</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#b91c1c;">' + (k.failedLatest || 0) + '</div><div style="font-size:10px;color:#475569;">ACTION NEEDED</div></td>' +
+      '</tr></table>' +
       '<h4 style="color:#005691;margin:12px 0 6px;">Compliance Breakdown by Category (' + esc(monthKey) + ')</h4>' +
-      '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;"><thead><tr style="background:#0f172a;color:#fff;">' +
-        '<th style="padding:6px;text-align:left;">Category</th><th style="padding:6px;">Total</th><th style="padding:6px;">Passed</th><th style="padding:6px;">Failed</th><th style="padding:6px;">Compliance</th>' +
-      '</tr></thead><tbody>' + catRows + '</tbody></table>' +
-      '<h4 style="color:#b91c1c;margin:12px 0 6px;">Action Required / Failed Assets</h4>' +
-      failRows + expHtml +
-      '<p style="margin-top:14px;">The updated Master Audit Excel workbook and lightweight Monthly PDF have been published to the shared SharePoint folder.</p>' +
-      '<p style="margin-top:12px;">' + sig + '</p>' +
-      '<hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0 8px;">' +
-      '<p style="font-size:10px;color:#64748b;text-align:center;">' + footer + '</p>' +
-      '</div>';
+      '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;"><thead><tr style="background:#0f172a;color:#fff;"><th style="padding:6px;text-align:left;">Category</th><th style="padding:6px;">Total</th><th style="padding:6px;">Passed</th><th style="padding:6px;">Failed</th><th style="padding:6px;">Compliance</th></tr></thead><tbody>' + catRows + '</tbody></table>' +
+      '<h4 style="color:#b91c1c;margin:12px 0 6px;">Action Required / Failed Assets</h4>' + failRows + expHtml +
+      '<p style="margin-top:14px;">The updated 5-sheet Master Audit Excel workbook and lightweight Monthly PDF have been published to the shared SharePoint folder.</p>' +
+      '<p style="margin-top:12px;">' + sig + '</p><hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0 8px;">' +
+      '<p style="font-size:10px;color:#64748b;text-align:center;">' + footer + '</p></div>';
   }
 
   async function copyFormattedEmailForOutlook() {
     var box = document.getElementById('emailHtmlPreview');
     try {
       if (navigator.clipboard && window.ClipboardItem) {
-        var htmlBlob = new Blob([box.innerHTML], { type: 'text/html' });
-        var textBlob = new Blob([box.innerText], { type: 'text/plain' });
-        await navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })]);
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([box.innerHTML], { type: 'text/html' }),
+          'text/plain': new Blob([box.innerText], { type: 'text/plain' })
+        })]);
         toast('Formatted HTML email copied! Paste directly into Outlook (Ctrl+V).', 'ok');
         return;
       }
-    } catch (e) { /* fallback below */ }
-
-    var range = document.createRange();
-    range.selectNodeContents(box);
-    var sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-    document.execCommand('copy');
-    sel.removeAllRanges();
+    } catch (e) { /* fallback */ }
+    var range = document.createRange(); range.selectNodeContents(box);
+    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand('copy'); sel.removeAllRanges();
     toast('Formatted email copied! Paste into Outlook (Ctrl+V).', 'ok');
   }
 
@@ -1187,10 +1248,8 @@ window.ATRApp = (function () {
       var box = document.getElementById('xlsxDriveLinkBox');
       box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
       box.classList.remove('hidden');
-      toast('Excel downloaded! Save/move into your synced SharePoint folder.', 'ok');
-    } catch (err) {
-      toast('Excel export failed: ' + err.message, 'err');
-    }
+      toast('Clean 5-sheet SharePoint Excel downloaded!', 'ok');
+    } catch (err) { toast('Excel export failed: ' + err.message, 'err'); }
   }
 
   async function runMonthlyPdfExport() {
@@ -1204,22 +1263,17 @@ window.ATRApp = (function () {
       box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
       box.classList.remove('hidden');
       toast('Lightweight Monthly PDF downloaded!', 'ok');
-    } catch (err) {
-      toast('PDF export failed: ' + err.message, 'err');
-    }
+    } catch (err) { toast('PDF export failed: ' + err.message, 'err'); }
   }
 
-  /* ============================ INTERACTIVE ASSET PASSPORT MODAL ============================ */
+  /* ============================ ASSET PASSPORT & QR SCANNER ============================ */
 
   async function openPassport(tag) {
     try {
-      var data = await apiCall('getAssetHistory', { assetTag: tag });
-      state.passportData = data;
+      state.passportData = await apiCall('getAssetHistory', { assetTag: tag });
       renderPassportContent();
       document.getElementById('passportModal').classList.remove('hidden');
-    } catch (err) {
-      toast('Could not load Asset Passport: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Could not load Asset Passport: ' + err.message, 'err'); }
   }
 
   function renderPassportContent() {
@@ -1230,9 +1284,7 @@ window.ATRApp = (function () {
 
     document.getElementById('passportTitle').textContent = 'Asset Passport — ' + a.assetTag;
     document.getElementById('passportSub').textContent = a.category + ' | ' + a.subType + ' | ' + a.location + ' (' + a.floor + ')';
-
-    var inspBtn = document.getElementById('passportInspectBtn');
-    inspBtn.onclick = function () { startInspectionForTag(a.assetTag); };
+    document.getElementById('passportInspectBtn').onclick = function () { startInspectionForTag(a.assetTag); };
 
     var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var mMap = state.matrix[a.assetTag] || {};
@@ -1252,67 +1304,44 @@ window.ATRApp = (function () {
         var ansList = Object.keys(h.answers || {}).filter(function (k) { return h.answers[k] !== ''; }).map(function (k) {
           return '<div><span class="muted">' + esc(k.replace(/^\[[^\]]+\]\s*/, '')) + ':</span> <b>' + esc(h.answers[k]) + '</b></div>';
         }).join('');
-        return '<div class="history-card">' +
-          '<div class="card-top">' +
-            '<span class="mono-text"><b>' + esc(h.inspectionDate) + '</b> &bull; ' + esc(h.doneBy) + '</span>' +
-            '<span class="badge ' + (h.overallStatus === 'PASS' ? 'badge-pass' : 'badge-fail') + '">' + esc(h.overallStatus) + '</span>' +
-          '</div>' +
-          (h.criticalFailures ? '<div style="color:#ff8598;font-size:12px;margin:4px 0;"><b>Critical Failures:</b> ' + esc(h.criticalFailures) + '</div>' : '') +
-          '<div style="font-size:12px;margin-top:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px;">' + ansList + '</div>' +
+        return '<div class="history-card"><div class="card-top"><span class="mono-text"><b>' + esc(h.inspectionDate) + '</b> &bull; ' + esc(h.doneBy) + '</span>' +
+          '<span class="badge ' + (h.overallStatus === 'PASS' ? 'badge-pass' : 'badge-fail') + '">' + esc(h.overallStatus) + '</span></div>' +
+          (h.criticalFailures ? '<div style="color:var(--red);font-size:12px;margin:4px 0;"><b>Critical Failures:</b> ' + esc(h.criticalFailures) + '</div>' : '') +
+          '<div style="font-size:12px;margin-top:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px;">' + ansList + '</div>' +
           (h.generalComments ? '<div style="margin-top:6px;font-size:12px;"><b>Comments:</b> ' + esc(h.generalComments) + '</div>' : '') +
           (h.photoUrl ? '<div style="margin-top:6px;"><a style="color:var(--cyan);font-size:12px;font-weight:700;" target="_blank" rel="noopener" href="' + esc(h.photoUrl) + '">Open Inspection Photo (Restricted Drive)</a></div>' : '') +
-        '</div>';
+          '</div>';
       }).join('');
 
     document.getElementById('passportBody').innerHTML =
-      '<div class="passport-grid">' +
-        '<div style="display:flex;flex-direction:column;gap:5px;font-size:13px;">' +
-          '<div><span class="muted">Status:</span> <b style="color:' + (a.lastStatus === 'PASS' ? 'var(--green)' : (a.lastStatus === 'FAIL' ? 'var(--red)' : '#cbd5e1')) + '">' + esc(a.lastStatus) + '</b> | <span class="muted">Historical Compliance:</span> <b>' + (a.compliancePct === null ? 'N/A' : a.compliancePct + '%') + '</b> (' + a.passedInspections + '/' + a.totalInspections + ')</div>' +
-          '<div><span class="muted">Specs / Size:</span> <b>' + esc(a.sizeSpecs) + '</b> | <span class="muted">Install Date:</span> ' + esc(a.installDate || '—') + '</div>' +
-          '<div><span class="muted">Expiration Date:</span> <b>' + esc(a.expirationDate || 'TBD') + '</b> | <span class="muted">Next Maintenance:</span> ' + esc(a.nextMaintenance || '—') + '</div>' +
-          gpsRow +
-          (a.notes ? '<div><span class="muted">Notes:</span> ' + esc(a.notes) + '</div>' : '') +
-        '</div>' +
-        '<div style="background:#fff;padding:8px;border-radius:8px;text-align:center;align-self:start;">' +
-          '<div id="passportQrBox" style="display:flex;justify-content:center;"></div>' +
-          '<div style="color:#000;font-family:monospace;font-size:10px;font-weight:800;margin-top:4px;">' + esc(a.assetTag) + '</div>' +
-        '</div>' +
-      '</div>' +
-      '<h4 style="color:var(--cyan);font-size:12.5px;margin-bottom:4px;">12-Month Compliance Matrix</h4>' +
-      matrixHtml +
-      '<h4 style="color:var(--cyan);font-size:12.5px;margin:14px 0 8px;">Inspection History (' + hist.length + ')</h4>' +
-      histHtml;
+      '<div class="passport-grid"><div style="display:flex;flex-direction:column;gap:5px;font-size:13px;">' +
+      '<div><span class="muted">Status:</span> <b style="color:' + (a.lastStatus === 'PASS' ? 'var(--green)' : (a.lastStatus === 'FAIL' ? 'var(--red)' : 'var(--text-muted)')) + '">' + esc(a.lastStatus) + '</b> | <span class="muted">Compliance:</span> <b>' + (a.compliancePct === null ? 'N/A' : a.compliancePct + '%') + '</b> (' + a.passedInspections + '/' + a.totalInspections + ')</div>' +
+      '<div><span class="muted">Specs / Size:</span> <b>' + esc(a.sizeSpecs) + '</b> | <span class="muted">Install Date:</span> ' + esc(a.installDate || '—') + '</div>' +
+      '<div><span class="muted">Expiration Date:</span> <b>' + esc(a.expirationDate || 'TBD') + '</b> | <span class="muted">Next Maintenance:</span> ' + esc(a.nextMaintenance || '—') + '</div>' +
+      gpsRow + (a.notes ? '<div><span class="muted">Notes:</span> ' + esc(a.notes) + '</div>' : '') + '</div>' +
+      '<div style="background:#fff;padding:8px;border-radius:8px;text-align:center;align-self:start;border:1px solid #cbd5e1;">' +
+      '<div id="passportQrBox" style="display:flex;justify-content:center;"></div>' +
+      '<div style="color:#000;font-family:monospace;font-size:10px;font-weight:800;margin-top:4px;">' + esc(a.assetTag) + '</div></div></div>' +
+      '<h4 style="color:var(--cyan);font-size:12.5px;margin-bottom:4px;">12-Month Compliance Matrix</h4>' + matrixHtml +
+      '<h4 style="color:var(--cyan);font-size:12.5px;margin:14px 0 8px;">Inspection History (' + hist.length + ')</h4>' + histHtml;
 
     if (typeof QRCode !== 'undefined') {
       var baseUrl = (state.config.FRONTEND_BASE_URL || (window.location.origin + window.location.pathname)).replace(/\?.*$/, '');
-      new QRCode(document.getElementById('passportQrBox'), {
-        text: baseUrl + '?tag=' + encodeURIComponent(a.assetTag),
-        width: 112,
-        height: 112
-      });
+      new QRCode(document.getElementById('passportQrBox'), { text: baseUrl + '?tag=' + encodeURIComponent(a.assetTag), width: 110, height: 110 });
     }
   }
-
-  /* ============================ QR SCANNER MODAL ============================ */
 
   function openQrScanner() {
     document.getElementById('qrScannerModal').classList.remove('hidden');
     document.getElementById('manualQrInput').value = '';
     if (typeof Html5Qrcode === 'undefined') return;
-
     try {
       state.qrScanner = new Html5Qrcode('qrReaderBox');
-      state.qrScanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        function (decodedText) {
-          stopQrScanner();
-          closeModal('qrScannerModal');
-          handleScannedQrValue(decodedText);
-        },
-        function () { /* ignore frame decode misses */ }
-      ).catch(function () { /* user can use manual input if camera unavailable */ });
-    } catch (e) { /* fallback to manual input */ }
+      state.qrScanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 210, height: 210 } },
+        function (decodedText) { stopQrScanner(); closeModal('qrScannerModal'); handleScannedQrValue(decodedText); },
+        function () {}
+      ).catch(function () {});
+    } catch (e) {}
   }
 
   function stopQrScanner() {
@@ -1326,52 +1355,31 @@ window.ATRApp = (function () {
     var m = tag.match(/[?&]tag=([^&]+)/i);
     if (m) tag = decodeURIComponent(m[1]);
     tag = tag.toUpperCase();
-
-    if (!findAsset(tag)) {
-      toast('Scanned tag not found in register: ' + tag, 'err');
-      return;
-    }
-    if (state.user && state.user.role !== 'VIEWER') {
-      startInspectionForTag(tag);
-    } else {
-      openPassport(tag);
-    }
+    if (!findAsset(tag)) { toast('Scanned tag not found: ' + tag, 'err'); return; }
+    if (state.user && state.user.role !== 'VIEWER') startInspectionForTag(tag);
+    else openPassport(tag);
   }
 
   /* ============================ VIEW 6: NO-CODE ADMIN STUDIO ============================ */
 
   function renderAdminStudio() {
-    // Populate category selects
-    var optsHtml = state.categories.map(function (c) {
-      return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>';
-    }).join('');
+    var optsHtml = state.categories.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>'; }).join('');
     document.getElementById('qbCategory').innerHTML = optsHtml;
-    var fCat = document.getElementById('qbFilterCat');
-    var prevFCat = fCat.value;
+    var fCat = document.getElementById('qbFilterCat'), prevFCat = fCat.value;
     fCat.innerHTML = optsHtml;
     if (prevFCat) fCat.value = prevFCat;
-
-    renderQuestionsAdminList();
-    renderCategoriesAdminList();
-    renderLocationsAdminList();
-    populateSettingsForm();
+    renderQuestionsAdminList(); renderCategoriesAdminList(); renderLocationsAdminList(); populateSettingsForm();
   }
 
   function renderQuestionsAdminList() {
     var cat = document.getElementById('qbFilterCat').value || (state.categories[0] && state.categories[0].code) || 'FE';
     var qs = state.questions.filter(function (q) { return q.category === cat; });
     var box = document.getElementById('qbListContainer');
-
     box.innerHTML = qs.map(function (q) {
-      return '<div class="admin-row">' +
-        '<div>' +
-          '<div><span class="mono-text" style="color:var(--cyan)">#' + q.order + ' [' + esc(q.id) + ']</span> <b>' + esc(q.label) + '</b></div>' +
-          '<div class="muted">' + esc(q.fieldType) + (q.isCritical ? ' &bull; <span style="color:var(--amber)">CRITICAL</span>' : '') + (q.active ? '' : ' &bull; <span style="color:var(--red)">DISABLED</span>') + '</div>' +
-        '</div>' +
-        '<button class="btn btn-xs btn-ghost" data-edit-q="' + esc(q.id) + '">Edit</button>' +
-      '</div>';
+      return '<div class="admin-row"><div><div><span class="mono-text" style="color:var(--cyan)">#' + q.order + ' [' + esc(q.id) + ']</span> <b>' + esc(q.label) + '</b></div>' +
+        '<div class="muted">' + esc(q.fieldType) + (q.isCritical ? ' &bull; <span style="color:var(--amber)">CRITICAL</span>' : '') + (q.active ? '' : ' &bull; <span style="color:var(--red)">DISABLED</span>') + '</div></div>' +
+        '<button class="btn btn-xs btn-ghost" data-edit-q="' + esc(q.id) + '">Edit</button></div>';
     }).join('');
-
     box.querySelectorAll('[data-edit-q]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var q = state.questions.find(function (x) { return x.id === btn.getAttribute('data-edit-q'); });
@@ -1396,14 +1404,10 @@ window.ATRApp = (function () {
   function renderCategoriesAdminList() {
     var box = document.getElementById('catListContainer');
     box.innerHTML = state.categories.map(function (c) {
-      return '<div class="admin-row">' +
-        '<div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(c.color) + ';margin-right:6px;"></span>' +
-          '<b class="mono-text">' + esc(c.code) + '</b> — ' + esc(c.name) +
-          '<div class="muted">Sheet: ' + esc(c.sheetName) + ' | Next Seq: #' + c.nextNumber + '</div></div>' +
-        '<button class="btn btn-xs btn-ghost" data-edit-cat="' + esc(c.code) + '">Edit</button>' +
-      '</div>';
+      return '<div class="admin-row"><div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(c.color) + ';margin-right:6px;"></span>' +
+        '<b class="mono-text">' + esc(c.code) + '</b> — ' + esc(c.name) + '<div class="muted">Sheet: ' + esc(c.sheetName) + ' | Next #' + c.nextNumber + '</div></div>' +
+        '<button class="btn btn-xs btn-ghost" data-edit-cat="' + esc(c.code) + '">Edit</button></div>';
     }).join('');
-
     box.querySelectorAll('[data-edit-cat]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var c = state.categories.find(function (x) { return x.code === btn.getAttribute('data-edit-cat'); });
@@ -1419,12 +1423,9 @@ window.ATRApp = (function () {
   function renderLocationsAdminList() {
     var box = document.getElementById('locListContainer');
     box.innerHTML = state.locations.map(function (l) {
-      return '<div class="admin-row">' +
-        '<div><b>' + esc(l.name) + '</b><div class="muted">' + esc(l.id) + ' &bull; ' + esc(l.zone) + ' &bull; ' + esc(l.floor) + (l.active ? '' : ' (ARCHIVED)') + '</div></div>' +
-        '<button class="btn btn-xs btn-ghost" data-edit-loc="' + esc(l.id) + '">Edit</button>' +
-      '</div>';
+      return '<div class="admin-row"><div><b>' + esc(l.name) + '</b><div class="muted">' + esc(l.id) + ' &bull; ' + esc(l.zone) + ' &bull; ' + esc(l.floor) + (l.active ? '' : ' (ARCHIVED)') + '</div></div>' +
+        '<button class="btn btn-xs btn-ghost" data-edit-loc="' + esc(l.id) + '">Edit</button></div>';
     }).join('');
-
     box.querySelectorAll('[data-edit-loc]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var l = state.locations.find(function (x) { return x.id === btn.getAttribute('data-edit-loc'); });
@@ -1460,13 +1461,10 @@ window.ATRApp = (function () {
       var res = await apiCall('listUsers', {}, true);
       var box = document.getElementById('usersListContainer');
       box.innerHTML = (res.users || []).map(function (u) {
-        return '<div class="admin-row">' +
-          '<div><b>' + esc(u.fullName) + '</b> <span class="role-badge">' + esc(u.role) + '</span>' +
+        return '<div class="admin-row"><div><b>' + esc(u.fullName) + '</b> <span class="role-badge">' + esc(u.role) + '</span>' +
           '<div class="muted">' + esc(u.username) + ' &bull; ' + esc(u.jobTitle) + ' &bull; ' + esc(u.status) + ' &bull; Last: ' + esc(u.lastLogin || 'Never') + '</div></div>' +
-          '<button class="btn btn-xs btn-ghost" data-edit-usr="' + esc(u.username) + '">Edit</button>' +
-        '</div>';
+          '<button class="btn btn-xs btn-ghost" data-edit-usr="' + esc(u.username) + '">Edit</button></div>';
       }).join('');
-
       box.querySelectorAll('[data-edit-usr]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var u = res.users.find(function (x) { return x.username === btn.getAttribute('data-edit-usr'); });
@@ -1479,9 +1477,7 @@ window.ATRApp = (function () {
           document.getElementById('usrPassword').value = '';
         });
       });
-    } catch (err) {
-      toast('Failed to load users: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Failed to load users: ' + err.message, 'err'); }
   }
 
   async function loadAuditLogs() {
@@ -1490,9 +1486,7 @@ window.ATRApp = (function () {
       document.getElementById('auditLogsBody').innerHTML = (res.logs || []).map(function (l) {
         return '<tr><td class="mono-text">' + esc(l.timestamp) + '</td><td>' + esc(l.username) + '</td><td>' + esc(l.role) + '</td><td><b>' + esc(l.action) + '</b></td><td class="mono-text">' + esc(l.target) + '</td><td>' + esc(l.details) + '</td></tr>';
       }).join('');
-    } catch (err) {
-      toast('Failed to load audit logs: ' + err.message, 'err');
-    }
+    } catch (err) { toast('Failed to load audit logs: ' + err.message, 'err'); }
   }
 
   /* ============================ EVENT WIRING ============================ */
@@ -1501,43 +1495,75 @@ window.ATRApp = (function () {
     window.addEventListener('online', updateNetworkBadge);
     window.addEventListener('offline', updateNetworkBadge);
 
+    document.getElementById('themeToggleBtn').addEventListener('click', toggleTheme);
+    document.getElementById('loginThemeToggleBtn').addEventListener('click', toggleTheme);
+
     document.getElementById('loginForm').addEventListener('submit', handleLoginSubmit);
-    document.getElementById('menuToggleBtn').addEventListener('click', function () {
-      document.getElementById('sidebarNav').classList.toggle('open');
-    });
-    document.getElementById('logoutBtn').addEventListener('click', function () {
-      clearSession();
-      showLogin();
-      toast('Signed out securely.', 'ok');
-    });
+    document.getElementById('menuToggleBtn').addEventListener('click', function () { toggleSidebar(); });
+    document.getElementById('sidebarBackdrop').addEventListener('click', function () { toggleSidebar(false); });
+    document.getElementById('brandHomeBtn').addEventListener('click', function () { closeCategoryDrilldown(); switchView('dashboard'); });
+
+    document.getElementById('logoutBtn').addEventListener('click', function () { clearSession(); showLogin(); toast('Signed out securely.', 'ok'); });
     document.getElementById('refreshBtn').addEventListener('click', function () { loadBootstrap(); });
     document.getElementById('syncQueueBtn').addEventListener('click', syncOfflineQueueNow);
     document.getElementById('quickScanBtn').addEventListener('click', openQrScanner);
     document.getElementById('inspScanQrBtn').addEventListener('click', openQrScanner);
-    document.getElementById('changePwdBtn').addEventListener('click', function () {
-      document.getElementById('passwordModal').classList.remove('hidden');
-    });
+    document.getElementById('changePwdBtn').addEventListener('click', function () { document.getElementById('passwordModal').classList.remove('hidden'); });
 
-    // Sidebar navigation
     document.querySelectorAll('.nav-item').forEach(function (btn) {
-      btn.addEventListener('click', function () { switchView(btn.getAttribute('data-view')); });
+      btn.addEventListener('click', function () {
+        var v = btn.getAttribute('data-view');
+        if (v === 'dashboard') closeCategoryDrilldown();
+        switchView(v);
+      });
     });
 
-    // Dashboard controls
+    // Dashboard & Drilldown Controls
     document.getElementById('dashNewInspectBtn').addEventListener('click', function () { switchView('inspect'); });
     document.getElementById('dashOpenExportBtn').addEventListener('click', function () { switchView('reports'); });
+    document.getElementById('dashViewAllUnitsBtn').addEventListener('click', function () { openCategoryDrilldown('ALL'); });
+    document.getElementById('dashBackToCatsBtn').addEventListener('click', closeCategoryDrilldown);
+    document.getElementById('drillAddAssetBtn').addEventListener('click', function () { openAddAssetForCategory(state.activeDashCategory); });
+    document.getElementById('drillInspectCatBtn').addEventListener('click', function () { startInspectionForCategory(state.activeDashCategory); });
+
     ['filterSearch', 'filterCategory', 'filterLocation', 'filterStatus'].forEach(function (id) {
       document.getElementById(id).addEventListener('input', renderAssetCards);
-      document.getElementById(id).addEventListener('change', renderAssetCards);
+      document.getElementById(id).addEventListener('change', function () {
+        if (id === 'filterCategory') {
+          state.activeDashCategory = document.getElementById('filterCategory').value;
+          updateDrilldownHeader();
+        }
+        renderAssetCards();
+      });
     });
 
-    // Inspection form controls
+    // Edit Asset Form
+    document.getElementById('editAssetForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      try {
+        await apiCall('updateAsset', {
+          assetTag: document.getElementById('eaTag').value,
+          subType: document.getElementById('eaSubType').value.trim(),
+          location: document.getElementById('eaLocation').value,
+          floor: document.getElementById('eaFloor').value,
+          sizeSpecs: document.getElementById('eaSize').value.trim(),
+          expirationDate: document.getElementById('eaExpiry').value,
+          nextMaintenance: document.getElementById('eaNextMaint').value,
+          activeStatus: document.getElementById('eaStatus').value,
+          notes: document.getElementById('eaNotes').value.trim()
+        });
+        toast('Asset updated successfully!', 'ok');
+        closeModal('editAssetModal');
+        await loadBootstrap(true);
+      } catch (err) { toast('Update failed: ' + err.message, 'err'); }
+    });
+
+    // Inspection Controls
     document.getElementById('inspResetBtn').addEventListener('click', resetInspectionForm);
     document.getElementById('inspLocSearch').addEventListener('input', renderInspectionLocations);
     document.getElementById('inspPhotoInput').addEventListener('change', handlePhotoSelected);
     document.getElementById('inspClearPhotoBtn').addEventListener('click', function () {
-      state.insp.photoBase64 = '';
-      document.getElementById('inspPhotoInput').value = '';
+      state.insp.photoBase64 = ''; document.getElementById('inspPhotoInput').value = '';
       document.getElementById('inspPhotoPreviewWrap').classList.add('hidden');
     });
     document.getElementById('inspCaptureGpsBtn').addEventListener('click', function () {
@@ -1555,9 +1581,7 @@ window.ATRApp = (function () {
       switchView('map');
       setTimeout(function () {
         window.ATRMap.focusAndPinAsset(tag, function (picked) {
-          state.insp.latitude = picked.lat;
-          state.insp.longitude = picked.lng;
-          state.insp.gpsAccuracy = picked.accuracy;
+          state.insp.latitude = picked.lat; state.insp.longitude = picked.lng; state.insp.gpsAccuracy = picked.accuracy;
           document.getElementById('inspGpsDisplay').textContent = picked.lat + ', ' + picked.lng + ' (' + picked.accuracy + ')';
           switchView('inspect');
           toast('Map coordinates attached to inspection!', 'ok');
@@ -1566,7 +1590,7 @@ window.ATRApp = (function () {
     });
     document.getElementById('inspectionForm').addEventListener('submit', handleInspectionSubmit);
 
-    // Tag & QR Studio controls
+    // Tag & QR Studio
     document.getElementById('createAssetForm').addEventListener('submit', handleCreateAssetSubmit);
     document.getElementById('qrCatFilter').addEventListener('change', renderQrSelectorAndGrid);
     document.getElementById('qrSelectAllBtn').addEventListener('click', function () {
@@ -1575,16 +1599,13 @@ window.ATRApp = (function () {
         .forEach(function (a) { state.qrSelected.add(a.assetTag); });
       renderQrSelectorAndGrid();
     });
-    document.getElementById('qrClearAllBtn').addEventListener('click', function () {
-      state.qrSelected.clear();
-      renderQrSelectorAndGrid();
-    });
+    document.getElementById('qrClearAllBtn').addEventListener('click', function () { state.qrSelected.clear(); renderQrSelectorAndGrid(); });
     document.getElementById('printQrSheetBtn').addEventListener('click', function () {
       if (state.qrSelected.size === 0) { toast('Select at least one asset tag to print.', 'err'); return; }
       window.print();
     });
 
-    // Reports & Email controls
+    // Reports & Email
     document.getElementById('exportSharePointXlsxBtn').addEventListener('click', function () { runExcelExport(true); });
     document.getElementById('exportDatedXlsxBtn').addEventListener('click', function () { runExcelExport(false); });
     document.getElementById('exportMonthlyPdfBtn').addEventListener('click', runMonthlyPdfExport);
@@ -1609,28 +1630,21 @@ window.ATRApp = (function () {
 
     document.getElementById('qbFilterCat').addEventListener('change', renderQuestionsAdminList);
     document.getElementById('qbResetBtn').addEventListener('click', function () {
-      document.getElementById('questionBuilderForm').reset();
-      document.getElementById('qbId').value = '';
+      document.getElementById('questionBuilderForm').reset(); document.getElementById('qbId').value = '';
       document.getElementById('qFormTitle').textContent = 'Add / Edit Inspection Question';
     });
     document.getElementById('questionBuilderForm').addEventListener('submit', async function (ev) {
       ev.preventDefault();
       try {
         var res = await apiCall('saveQuestion', {
-          id: document.getElementById('qbId').value.trim(),
-          category: document.getElementById('qbCategory').value,
-          order: Number(document.getElementById('qbOrder').value) || 1,
-          label: document.getElementById('qbLabel').value.trim(),
-          fieldType: document.getElementById('qbType').value,
-          options: splitCsv(document.getElementById('qbOptions').value),
-          required: document.getElementById('qbRequired').checked,
-          isCritical: document.getElementById('qbCritical').checked,
-          failValues: splitCsv(document.getElementById('qbFailValues').value),
-          condTrigger: splitCsv(document.getElementById('qbCondTrigger').value),
-          condLabel: document.getElementById('qbCondLabel').value.trim(),
-          active: document.getElementById('qbActive').checked
+          id: document.getElementById('qbId').value.trim(), category: document.getElementById('qbCategory').value,
+          order: Number(document.getElementById('qbOrder').value) || 1, label: document.getElementById('qbLabel').value.trim(),
+          fieldType: document.getElementById('qbType').value, options: splitCsv(document.getElementById('qbOptions').value),
+          required: document.getElementById('qbRequired').checked, isCritical: document.getElementById('qbCritical').checked,
+          failValues: splitCsv(document.getElementById('qbFailValues').value), condTrigger: splitCsv(document.getElementById('qbCondTrigger').value),
+          condLabel: document.getElementById('qbCondLabel').value.trim(), active: document.getElementById('qbActive').checked
         });
-        toast('Question ' + res.id + ' saved & synced to Excel column!', 'ok');
+        toast('Question ' + res.id + ' saved & synced!', 'ok');
         document.getElementById('qbResetBtn').click();
         await loadBootstrap(true);
       } catch (err) { toast(err.message, 'err'); }
@@ -1640,33 +1654,25 @@ window.ATRApp = (function () {
       ev.preventDefault();
       try {
         var res = await apiCall('saveCategory', {
-          code: document.getElementById('catCode').value.trim().toUpperCase(),
-          name: document.getElementById('catName').value.trim(),
-          color: document.getElementById('catColor').value,
-          active: document.getElementById('catActive').checked
+          code: document.getElementById('catCode').value.trim().toUpperCase(), name: document.getElementById('catName').value.trim(),
+          color: document.getElementById('catColor').value, active: document.getElementById('catActive').checked
         });
-        toast('Category ' + res.code + ' saved' + (res.created ? ' & Inspection sheet created!' : '!'), 'ok');
+        toast('Category ' + res.code + ' saved' + (res.created ? ' & Sheet created!' : '!'), 'ok');
         document.getElementById('categoryForm').reset();
         await loadBootstrap(true);
       } catch (err) { toast(err.message, 'err'); }
     });
 
-    document.getElementById('locResetBtn').addEventListener('click', function () {
-      document.getElementById('locationForm').reset();
-      document.getElementById('locId').value = '';
-    });
+    document.getElementById('locResetBtn').addEventListener('click', function () { document.getElementById('locationForm').reset(); document.getElementById('locId').value = ''; });
     document.getElementById('locationForm').addEventListener('submit', async function (ev) {
       ev.preventDefault();
       try {
         await apiCall('saveLocation', {
-          id: document.getElementById('locId').value.trim(),
-          name: document.getElementById('locName').value.trim(),
-          zone: document.getElementById('locZone').value.trim(),
-          floor: document.getElementById('locFloor').value,
+          id: document.getElementById('locId').value.trim(), name: document.getElementById('locName').value.trim(),
+          zone: document.getElementById('locZone').value.trim(), floor: document.getElementById('locFloor').value,
           active: document.getElementById('locActive').checked
         });
-        toast('Location saved!', 'ok');
-        document.getElementById('locResetBtn').click();
+        toast('Location saved!', 'ok'); document.getElementById('locResetBtn').click();
         await loadBootstrap(true);
       } catch (err) { toast(err.message, 'err'); }
     });
@@ -1676,23 +1682,16 @@ window.ATRApp = (function () {
       try {
         await apiCall('saveSettings', {
           settings: {
-            APP_TITLE: document.getElementById('setAppTitle').value,
-            TAG_PREFIX: document.getElementById('setTagPrefix').value,
-            ORG_NAME: document.getElementById('setOrgName').value,
-            SITE_NAME: document.getElementById('setSiteName').value,
-            DEFAULT_INSPECTOR: document.getElementById('setDefaultInspector').value,
-            FOOTER_TEXT: document.getElementById('setFooterText').value,
-            MAP_CENTER_LAT: document.getElementById('setMapLat').value,
-            MAP_CENTER_LNG: document.getElementById('setMapLng').value,
-            MAP_DEFAULT_ZOOM: document.getElementById('setMapZoom').value,
-            FRONTEND_BASE_URL: document.getElementById('setFrontendUrl').value,
-            EMAIL_SUBJECT_PREFIX: document.getElementById('setEmailSubject').value,
-            EMAIL_INTRO: document.getElementById('setEmailIntro').value,
+            APP_TITLE: document.getElementById('setAppTitle').value, TAG_PREFIX: document.getElementById('setTagPrefix').value,
+            ORG_NAME: document.getElementById('setOrgName').value, SITE_NAME: document.getElementById('setSiteName').value,
+            DEFAULT_INSPECTOR: document.getElementById('setDefaultInspector').value, FOOTER_TEXT: document.getElementById('setFooterText').value,
+            MAP_CENTER_LAT: document.getElementById('setMapLat').value, MAP_CENTER_LNG: document.getElementById('setMapLng').value,
+            MAP_DEFAULT_ZOOM: document.getElementById('setMapZoom').value, FRONTEND_BASE_URL: document.getElementById('setFrontendUrl').value,
+            EMAIL_SUBJECT_PREFIX: document.getElementById('setEmailSubject').value, EMAIL_INTRO: document.getElementById('setEmailIntro').value,
             EMAIL_SIGNATURE: document.getElementById('setEmailSig').value
           }
         });
-        toast('Live project settings saved & synced!', 'ok');
-        await loadBootstrap(true);
+        toast('Live project settings saved!', 'ok'); await loadBootstrap(true);
       } catch (err) { toast(err.message, 'err'); }
     });
 
@@ -1700,25 +1699,18 @@ window.ATRApp = (function () {
       ev.preventDefault();
       try {
         await apiCall('saveUser', {
-          username: document.getElementById('usrUsername').value.trim(),
-          fullName: document.getElementById('usrFullName').value.trim(),
-          jobTitle: document.getElementById('usrJobTitle').value.trim(),
-          role: document.getElementById('usrRole').value,
-          status: document.getElementById('usrStatus').value,
-          password: document.getElementById('usrPassword').value
+          username: document.getElementById('usrUsername').value.trim(), fullName: document.getElementById('usrFullName').value.trim(),
+          jobTitle: document.getElementById('usrJobTitle').value.trim(), role: document.getElementById('usrRole').value,
+          status: document.getElementById('usrStatus').value, password: document.getElementById('usrPassword').value
         });
-        toast('User saved securely.', 'ok');
-        document.getElementById('userForm').reset();
-        loadAdminUsers();
+        toast('User saved securely.', 'ok'); document.getElementById('userForm').reset(); loadAdminUsers();
       } catch (err) { toast(err.message, 'err'); }
     });
 
     document.getElementById('refreshAuditBtn').addEventListener('click', loadAuditLogs);
     document.getElementById('adminBackupBtn').addEventListener('click', async function () {
-      try {
-        var res = await apiCall('runBackup', {});
-        toast('Drive backup created: ' + res.backupName, 'ok');
-      } catch (err) { toast(err.message, 'err'); }
+      try { var res = await apiCall('runBackup', {}); toast('Drive backup created: ' + res.backupName, 'ok'); }
+      catch (err) { toast(err.message, 'err'); }
     });
 
     // Modals & Password Change
@@ -1730,23 +1722,15 @@ window.ATRApp = (function () {
     document.getElementById('manualQrGoBtn').addEventListener('click', function () {
       var val = document.getElementById('manualQrInput').value.trim();
       if (!val) return;
-      stopQrScanner();
-      closeModal('qrScannerModal');
-      handleScannedQrValue(val);
+      stopQrScanner(); closeModal('qrScannerModal'); handleScannedQrValue(val);
     });
     document.getElementById('changePasswordForm').addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      var p1 = document.getElementById('cpNew').value;
-      var p2 = document.getElementById('cpConfirm').value;
+      var p1 = document.getElementById('cpNew').value, p2 = document.getElementById('cpConfirm').value;
       if (p1 !== p2) { toast('New passwords do not match.', 'err'); return; }
       try {
-        await apiCall('changeOwnPassword', {
-          currentPassword: document.getElementById('cpCurrent').value,
-          newPassword: p1
-        });
-        toast('Password updated successfully!', 'ok');
-        document.getElementById('changePasswordForm').reset();
-        closeModal('passwordModal');
+        await apiCall('changeOwnPassword', { currentPassword: document.getElementById('cpCurrent').value, newPassword: p1 });
+        toast('Password updated successfully!', 'ok'); document.getElementById('changePasswordForm').reset(); closeModal('passwordModal');
       } catch (err) { toast(err.message, 'err'); }
     });
   }
@@ -1763,11 +1747,11 @@ window.ATRApp = (function () {
     var badge = document.getElementById('netStatusBadge');
     if (!badge) return;
     if (navigator.onLine) {
-      badge.textContent = 'ONLINE';
       badge.className = 'status-pill pill-online';
+      badge.innerHTML = '<span class="pill-dot"></span><span class="hide-xs">ONLINE</span>';
     } else {
-      badge.textContent = 'OFFLINE';
       badge.className = 'status-pill pill-offline';
+      badge.innerHTML = '<span class="pill-dot"></span><span class="hide-xs">OFFLINE</span>';
     }
   }
 
@@ -1775,44 +1759,33 @@ window.ATRApp = (function () {
     var t = String(tag || '').trim().toUpperCase();
     return state.assets.find(function (a) { return a.assetTag === t; }) || null;
   }
-
-  function splitCsv(str) {
-    return String(str || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  }
-
-  function scrollSmooth(id) {
-    var el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function showLoading(msg) {
-    document.getElementById('loadingText').textContent = msg || 'Loading...';
-    document.getElementById('loadingOverlay').classList.remove('hidden');
-  }
-
-  function hideLoading() {
-    document.getElementById('loadingOverlay').classList.add('hidden');
-  }
+  function splitCsv(str) { return String(str || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
+  function scrollSmooth(id) { var el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function showLoading(msg) { document.getElementById('loadingText').textContent = msg || 'Loading...'; document.getElementById('loadingOverlay').classList.remove('hidden'); }
+  function hideLoading() { document.getElementById('loadingOverlay').classList.add('hidden'); }
 
   function toast(msg, type) {
     var cont = document.getElementById('toastContainer');
     var div = document.createElement('div');
     div.className = 'toast ' + (type || '');
-    div.textContent = msg;
+    var span = document.createElement('span');
+    span.textContent = msg;
+    var btn = document.createElement('button');
+    btn.className = 'toast-close';
+    btn.innerHTML = '&times;';
+    btn.onclick = function () { div.remove(); };
+    div.appendChild(span);
+    div.appendChild(btn);
     cont.appendChild(div);
-    setTimeout(function () { div.remove(); }, 4200);
+    setTimeout(function () { if (div.parentNode) div.remove(); }, 4500);
   }
 
   function downloadBase64File(b64, fileName, mimeType) {
-    var bin = atob(b64);
-    var bytes = new Uint8Array(bin.length);
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     var blob = new Blob([bytes], { type: mimeType });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName;
+    document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 600);
   }
 
@@ -1824,6 +1797,10 @@ window.ATRApp = (function () {
   return {
     openPassport: openPassport,
     startInspectionForTag: startInspectionForTag,
+    startInspectionForCategory: startInspectionForCategory,
+    openCategoryDrilldown: openCategoryDrilldown,
+    openAddAssetForCategory: openAddAssetForCategory,
+    openEditAssetModal: openEditAssetModal,
     openPinOnMap: openPinOnMap
   };
 })();
