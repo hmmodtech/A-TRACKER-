@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * A-TRACKER v2.0.0 — 3D Interactive GIS & Evacuation Map Engine (map.js)
+ * A-TRACKER v2.1.0 — 3D Interactive GIS & Evacuation Map Engine (map.js)
  * Powered by MapLibre GL JS 4.7.1 | Real 3D Pitch/Rotation + Custom SVG Icons
  * Dual Instances: Dashboard Embedded 3D Map + Full GIS & Evacuation Studio
  * Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026
@@ -788,7 +788,7 @@ window.ATRMap = (function () {
     });
     var fc = {
       type: 'FeatureCollection',
-      metadata: { generator: 'A-Tracker v2.0.0', attribution: state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026', exportedAt: new Date().toISOString() },
+      metadata: { generator: 'A-Tracker v2.1.0', attribution: state.config.FOOTER_TEXT || 'Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026', exportedAt: new Date().toISOString() },
       features: features
     };
     downloadTextFile('SOS_GZ_A-Tracker_GIS.geojson', JSON.stringify(fc, null, 2), 'application/geo+json');

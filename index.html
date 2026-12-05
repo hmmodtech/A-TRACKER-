@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#111827">
-  <title>A-Tracker v2.0 | SOS Gaza Security Fixed Assets</title>
+  <title>A-Tracker v2.1 | SOS Gaza Security Fixed Assets</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="styles.css">
@@ -70,7 +70,7 @@
 
       <div class="login-meta">
         <span>Encrypted Session (HMAC-SHA256)</span>
-        <span>v2.0.0</span>
+        <span>v2.1.0</span>
       </div>
       <footer class="app-footer login-footer" data-footer-text>
         Developed by SOS Safety &amp; Security Officer — Ahmad Abu Jami | 2026
@@ -83,12 +83,12 @@
     <!-- Top Bar -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="menuToggleBtn" class="icon-btn mobile-only" aria-label="Toggle Menu">&#9776;</button>
-        <div class="brand-inline" id="brandHomeBtn" title="Return to Command Dashboard">
+        <button id="menuToggleBtn" class="icon-btn" aria-label="Toggle Sidebar" title="Hide / Show Sidebar">&#9776;</button>
+        <div class="brand-inline" id="brandHomeBtn" title="Return to Dashboard">
           <div class="brand-mini-logo">A</div>
           <div class="brand-text-wrap">
             <span id="hdrAppTitle" class="hdr-title">A-TRACKER</span>
-            <span id="hdrSiteName" class="hdr-site">Assets Tracker - SOS Childrens Villages Palestine</span>
+            <span id="hdrSiteName" class="hdr-site">SOS Gaza Village</span>
           </div>
         </div>
       </div>
@@ -117,7 +117,7 @@
     </header>
 
     <div class="shell-body">
-      <!-- Sidebar Navigation -->
+      <!-- Sidebar Navigation (Inline SVG Icons + Hide & Auto-Hide Controls) -->
       <nav id="sidebarNav" class="sidebar">
         <div class="sidebar-brand-head">
           <div class="brand-mini-logo">A</div>
@@ -126,24 +126,43 @@
             <div class="muted" id="sideUserSummary" style="font-size:11px;">SOS Gaza Security</div>
           </div>
         </div>
-        <button class="nav-item active" data-view="dashboard">
-          <span class="nav-ico">&#9635;</span><span>Command Dashboard</span>
-        </button>
-        <button class="nav-item" data-view="inspect" data-roles="ADMIN,INSPECTOR">
-          <span class="nav-ico">&#10004;</span><span>Monthly Inspection</span>
-        </button>
-        <button class="nav-item" data-view="map">
-          <span class="nav-ico">&#9737;</span><span>3D GIS &amp; Evacuation</span>
-        </button>
-        <button class="nav-item" data-view="tags">
-          <span class="nav-ico">&#9638;</span><span>Tag &amp; QR Studio</span>
-        </button>
-        <button class="nav-item" data-view="reports">
-          <span class="nav-ico">&#9776;</span><span>Exports &amp; Outlook</span>
-        </button>
-        <button class="nav-item" data-view="admin" data-roles="ADMIN">
-          <span class="nav-ico">&#9881;</span><span>Admin No-Code Studio</span>
-        </button>
+
+        <div class="sidebar-nav-list">
+          <button class="nav-item active" data-view="dashboard" title="Dashboard">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
+            <span class="nav-label">Dashboard</span>
+          </button>
+          <button class="nav-item" data-view="inspect" data-roles="ADMIN,INSPECTOR" title="Monthly Inspection">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+            <span class="nav-label">Monthly Inspection</span>
+          </button>
+          <button class="nav-item" data-view="map" title="Assets Map">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></span>
+            <span class="nav-label">Assets Map</span>
+          </button>
+          <button class="nav-item" data-view="tags" title="Tag &amp; QR Studio">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-3"/><path d="M14 20h7"/></svg></span>
+            <span class="nav-label">Tag &amp; QR Studio</span>
+          </button>
+          <button class="nav-item" data-view="reports" title="Exports &amp; Outlook">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+            <span class="nav-label">Exports &amp; Outlook</span>
+          </button>
+          <button class="nav-item" data-view="admin" data-roles="ADMIN" title="Settings">
+            <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+            <span class="nav-label">Settings</span>
+          </button>
+        </div>
+
+        <div class="sidebar-footer-controls">
+          <label class="sidebar-toggle-row" title="Automatically hide sidebar after navigation or mouse leave">
+            <input type="checkbox" id="sidebarAutoHideChk">
+            <span>Auto-hide Sidebar</span>
+          </label>
+          <button type="button" id="sidebarHideBtn" class="btn btn-xs btn-ghost btn-block">
+            &laquo; Hide Sidebar
+          </button>
+        </div>
       </nav>
 
       <!-- Main Workspace -->
@@ -155,7 +174,7 @@
           <div class="hero-banner glass-panel">
             <div>
               <div class="hero-kicker">SOS CHILDREN'S VILLAGES PALESTINE &bull; GAZA SECURITY OPERATIONS</div>
-              <h2 id="dashMainTitle" class="hero-title">Security Fixed Assets Command Center</h2>
+              <h2 id="dashMainTitle" class="hero-title">Security Fixed Assets Dashboard</h2>
               <p class="muted" id="dashPeriodSub">Live Monthly Compliance, 3D Spatial Awareness &amp; Audit Intelligence</p>
             </div>
             <div class="hero-controls">
@@ -201,7 +220,7 @@
                   <span id="dashMapPinnedStat" class="count-badge">Pinned: 0 / 0</span>
                   <button type="button" id="dashMapTiltBtn" class="btn btn-xs btn-cyan">2D / 3D Tilt</button>
                   <button type="button" id="dashMapLockBtn" class="btn btn-xs btn-amber">Lock Map</button>
-                  <button type="button" id="dashOpenFullGisBtn" class="btn btn-xs btn-ghost">Open Full GIS Studio &rarr;</button>
+                  <button type="button" id="dashOpenFullGisBtn" class="btn btn-xs btn-ghost">Open Assets Map &rarr;</button>
                 </div>
               </div>
               <div class="map-legend-strip" id="dashMapLegend"></div>
@@ -219,7 +238,7 @@
             <div class="section-divider-head" style="margin-top:22px;">
               <div>
                 <h3 class="panel-title" style="margin:0;">Security Asset Categories</h3>
-                <p class="muted">Click any category card to open its full unified compliance report &amp; inspection criteria</p>
+                <p class="muted">Click any category card to open its unified compliance report &amp; manage unit photos</p>
               </div>
             </div>
             <div id="categoryCardsGrid" class="cat-cards-grid"></div>
@@ -232,7 +251,7 @@
                     <h3 class="panel-title" style="margin:0;">Complete Master Audit Report</h3>
                     <span id="dashMasterDefectPill" class="badge badge-pass">0 Issues</span>
                   </div>
-                  <p class="muted" style="margin-top:3px;">All assets, active defects/remarks &amp; evaluation criteria — opens on demand</p>
+                  <p class="muted" style="margin-top:3px;">All assets, full details, Q&amp;A inspection answers &amp; highlighted defects — opens on demand</p>
                 </div>
                 <div class="btn-row">
                   <button type="button" id="toggleMasterReportBtn" class="btn btn-sm btn-primary">Open Full Report</button>
@@ -314,19 +333,7 @@
               </div>
             </div>
 
-            <!-- Inspection Criteria & Questions Used for This Category Report -->
-            <div class="glass-panel panel-pad">
-              <h3 class="panel-title">Inspection Criteria &amp; Checklist Questions (Basis of Evaluation)</h3>
-              <p class="muted" style="margin-bottom:10px;">Every unit in this category is evaluated against the following standardized questions. Critical failures automatically flag the unit as FAIL.</p>
-              <div class="table-scroll">
-                <table class="cyber-table">
-                  <thead>
-                    <tr><th>#</th><th>Question ID</th><th>Inspection Question</th><th>Type</th><th>Severity</th><th>Fail Criteria</th></tr>
-                  </thead>
-                  <tbody id="catReportQuestionsBody"></tbody>
-                </table>
-              </div>
-            </div>
+
           </div>
         </section>
 
@@ -373,21 +380,43 @@
               </div>
             </div>
 
-            <!-- Compact, Zone-Grouped Location Selector -->
+            <!-- Sleek, Organized Zone-Grouped Location Selector -->
             <div class="glass-panel step-card hidden" id="stepLocationCard">
               <div class="step-badge">STEP 3</div>
-              <h3>Select Location (Grouped by Zone)</h3>
-              <div class="loc-picker-controls">
-                <input type="search" id="inspLocSearch" placeholder="Quick search caravan, building, warehouse...">
-                <div id="inspZoneTabs" class="zone-pills"></div>
+              <div class="panel-head-inline" style="margin-bottom:10px;">
+                <h3 style="margin:0;">Select Location</h3>
+                <span id="inspLocCountBadge" class="mini-tag">0 Locations</span>
               </div>
-              <div id="inspLocationChoices" class="loc-compact-grid"></div>
+              <div class="loc-picker-controls">
+                <input type="search" id="inspLocSearch" placeholder="Search caravan, building, warehouse, zone...">
+                <div id="inspZoneTabs" class="zone-pills-scroll"></div>
+              </div>
+              <div id="inspLocationChoices" class="loc-organized-list"></div>
             </div>
 
             <div class="glass-panel step-card hidden" id="stepAssetCard">
               <div class="step-badge">STEP 4</div>
               <h3>Select Asset Tag, Capture Photo &amp; GPS</h3>
               <div id="inspAssetChoices" class="choice-grid"></div>
+
+              <!-- Selected Unit Reference Photo (with Stamped Tag) & Details -->
+              <div id="inspSelectedUnitCard" class="unit-ref-banner hidden">
+                <div class="unit-ref-photo-box" id="inspUnitRefPhotoWrap">
+                  <img id="inspUnitRefPhotoImg" alt="Unit reference photo" class="hidden">
+                  <div id="inspUnitRefPhotoEmpty" class="unit-photo-placeholder">No Unit Photo Yet</div>
+                  <span id="inspUnitRefTagBadge" class="unit-photo-tag-overlay">TAG</span>
+                </div>
+                <div class="unit-ref-info">
+                  <div class="unit-ref-title" id="inspUnitRefTitle">Selected Unit</div>
+                  <div class="muted" id="inspUnitRefMeta">Details</div>
+                  <div class="btn-row" style="margin-top:8px;">
+                    <label class="btn btn-xs btn-cyan" style="cursor:pointer;">
+                      + Add / Update Unit Photo (Auto-Tag)
+                      <input type="file" id="inspQuickUnitPhotoInput" accept="image/*" capture="environment" class="hidden">
+                    </label>
+                  </div>
+                </div>
+              </div>
 
               <div class="two-col" style="margin-top:14px;">
                 <div class="field-group">
@@ -432,7 +461,7 @@
         <section id="view-map" class="view-pane">
           <div class="section-head">
             <div>
-              <h2>3D Village GIS &amp; Emergency Evacuation Studio</h2>
+              <h2>Assets Map</h2>
               <p class="muted">Custom asset icons, 3D tilt/rotation, GPS pinning, evacuation route drawing &amp; GIS exports.</p>
             </div>
             <div class="head-actions">
@@ -598,6 +627,14 @@
                   <label for="newAssetNotes">Notes</label>
                   <input type="text" id="newAssetNotes" placeholder="Optional unit description or mounting notes">
                 </div>
+                <div class="field-group">
+                  <label for="newAssetPhotoInput">Unit Reference Photo (Tag Stamped Automatically)</label>
+                  <input type="file" id="newAssetPhotoInput" accept="image/*" capture="environment">
+                  <div id="newAssetPhotoPreviewWrap" class="photo-preview-wrap hidden">
+                    <img id="newAssetPhotoPreview" alt="Unit preview">
+                    <button type="button" id="newAssetClearPhotoBtn" class="btn btn-xs btn-danger-outline">Remove</button>
+                  </div>
+                </div>
                 <button type="submit" class="btn btn-green btn-block">Generate Unique Tag &amp; Save</button>
               </form>
             </div>
@@ -639,7 +676,7 @@
           <div class="two-col">
             <div class="glass-panel panel-pad">
               <h3 class="panel-title">1. SharePoint Audit Master Excel (.xlsx)</h3>
-              <p class="muted">Clean 5-sheet workbook (<b>Dashboard</b>, <b>Fire_Extinguishers</b>, <b>Alarms</b>, <b>Smoke_Detectors</b>, <b>CCTV</b>) with fixed filename <code>SOS_GZ_A-Tracker_Master_Audit.xlsx</code>.</p>
+              <p class="muted">Clean 5-sheet workbook (<b>Dashboard</b>, <b>Fire_Extinguishers</b>, <b>Alarms</b>, <b>Smoke_Detectors</b>, <b>CCTV</b>) with dedicated <b>Asset_Tag</b> &amp; <b>QR_Code</b> columns.</p>
               <div class="btn-row" style="margin-top:12px;">
                 <button id="exportSharePointXlsxBtn" class="btn btn-sm btn-green">Download SharePoint Master (.xlsx)</button>
                 <button id="exportDatedXlsxBtn" class="btn btn-sm btn-ghost">Dated Copy</button>
@@ -649,7 +686,7 @@
               <hr class="cyber-divider">
 
               <h3 class="panel-title">2. Executive Audit Reports (PDF &amp; Word .docx)</h3>
-              <p class="muted">Includes executive KPIs, active defects/remarks, clear category dividers, and the <b>full Inspection Criteria/Questions table</b> for every asset type.</p>
+              <p class="muted">Includes executive KPIs, embedded <b>QR codes for every asset</b>, full per-unit Q&amp;A answers, and <b>color-highlighted defects &amp; issues</b>.</p>
               <div class="two-col" style="margin-top:10px;">
                 <div class="field-group">
                   <label for="reportMonthInput">Reporting Month</label>
@@ -690,7 +727,7 @@
         <section id="view-admin" class="view-pane" data-roles="ADMIN">
           <div class="section-head">
             <div>
-              <h2>No-Code Admin Studio</h2>
+              <h2>Settings</h2>
               <p class="muted">Manage inspection questions, categories, village locations, live settings, users, and audit logs without coding.</p>
             </div>
             <div class="head-actions">
@@ -829,6 +866,9 @@
                 <div class="field-group span-2"><label for="setEmailSubject">Email Subject Prefix</label><input type="text" id="setEmailSubject"></div>
                 <div class="field-group span-2"><label for="setEmailIntro">Email Opening Paragraph</label><textarea id="setEmailIntro" rows="3"></textarea></div>
                 <div class="field-group span-2"><label for="setEmailSig">Email Signature</label><textarea id="setEmailSig" rows="3"></textarea></div>
+                <div class="field-group span-2">
+                  <label class="chk-inline"><input type="checkbox" id="settingsAutoHideSidebarChk"> Auto-hide Sidebar automatically after navigation (Browser Preference)</label>
+                </div>
                 <div class="span-2"><button type="submit" class="btn btn-green">Save Live Project Settings</button></div>
               </form>
             </div>
@@ -941,6 +981,14 @@
             <select id="eaStatus"><option value="ACTIVE">ACTIVE</option><option value="RETIRED">RETIRED / ARCHIVED</option></select>
           </div>
           <div class="field-group"><label for="eaNotes">Notes</label><input type="text" id="eaNotes"></div>
+          <div class="field-group">
+            <label for="eaUnitPhotoInput">Unit Reference Photo (Tag Auto-Stamped on Photo)</label>
+            <input type="file" id="eaUnitPhotoInput" accept="image/*" capture="environment">
+            <div id="eaPhotoPreviewWrap" class="photo-preview-wrap hidden">
+              <img id="eaPhotoPreview" alt="Tagged unit preview">
+              <button type="button" id="eaClearPhotoBtn" class="btn btn-xs btn-danger-outline">Remove</button>
+            </div>
+          </div>
           <button type="submit" class="btn btn-green btn-block">Save Changes</button>
         </form>
       </div>
