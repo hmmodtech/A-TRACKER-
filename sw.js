@@ -1,6 +1,6 @@
-/* A-Tracker Service Worker v1.1.0 — Offline Shell & Map Tile Caching */
-const CACHE_NAME = 'a-tracker-shell-v1.1.0';
-const TILE_CACHE = 'a-tracker-tiles-v1';
+/* A-Tracker Service Worker v2.0.0 — Offline Shell & Map Tile Caching */
+const CACHE_NAME = 'a-tracker-shell-v2.0.0';
+const TILE_CACHE = 'a-tracker-tiles-v2';
 const CORE_ASSETS = [
   './',
   './index.html',

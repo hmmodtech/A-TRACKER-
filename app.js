@@ -1,8 +1,14 @@
 /**
  * ============================================================================
- * A-TRACKER v1.1.0 — Core PWA Application Engine (app.js)
- * Features: Category Overview Cards -> Drill-down Units, Dual Theme (Dark/Light),
- *           Edit Asset Modal, Mobile-First Layout, Progressive Inspection, GIS
+ * A-TRACKER v2.0.0 — Modern Executive PWA Application Engine (app.js)
+ * Features:
+ *   - Executive Dashboard Flow: KPIs + Category-Colored Charts -> 3D Village Map
+ *     -> Category Cards w/ Custom Equipment Icons & Monthly Compliance
+ *     -> Unified Category Audit Report (Units Table + Defects + Criteria Questions)
+ *     -> Collapsed-by-Default Complete Master Report (Lazy-Rendered)
+ *   - Compact Zone-Grouped Location Selector
+ *   - Native PDF, Word (.docx), 5-Sheet SharePoint Excel (.xlsx) & Outlook Email
+ *   - Dual Theme (Refined Lighter Dark + Executive Light Mode) & Offline Queue
  * Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026
  * ============================================================================
  */
@@ -12,7 +18,7 @@ window.ATRApp = (function () {
   var STORAGE = {
     SESSION: 'atr_session_v1',
     API_URL: 'atr_api_url_v1',
-    CACHE: 'atr_bootstrap_cache_v1',
+    CACHE: 'atr_bootstrap_cache_v2',
     QUEUE: 'atr_offline_queue_v1',
     THEME: 'atr_theme_v1'
   };
@@ -27,12 +33,18 @@ window.ATRApp = (function () {
     assets: [],
     mapLayers: [],
     matrix: {},
+    latestByTag: {},
+    monthlyByTag: {},
     kpis: {},
+    selectedMonth: '',
+    activeCategoryReport: null, // null = Dashboard Home | 'FE'/'AL'/'SD'/'CC' = Unified Category Report
+    masterReportOpen: false,
+    masterReportFilter: 'ALL',
+    inspActiveZone: 'ASSIGNED',
     charts: { cat: null, status: null },
     qrSelected: new Set(),
     qrScanner: null,
     passportData: null,
-    activeDashCategory: null, // null = Category Cards Level 1 | 'ALL' or 'FE'/'SD'/'AL'/'CC' = Drilldown Level 2
     insp: resetInspObj()
   };
 
@@ -77,17 +89,15 @@ window.ATRApp = (function () {
     localStorage.setItem(STORAGE.THEME, t);
 
     var metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#ffffff' : '#080b10');
+    if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#ffffff' : '#111827');
 
-    var icon = t === 'light' ? '\u263E' : '\u2600'; // Moon when light, Sun when dark
+    var icon = t === 'light' ? '\u263E' : '\u2600';
     ['themeToggleBtn', 'loginThemeToggleBtn'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.textContent = icon;
     });
 
-    if (rerenderCharts && state.assets.length > 0) {
-      renderCharts();
-    }
+    if (rerenderCharts && state.assets.length > 0) renderCharts();
   }
 
   function toggleTheme() {
@@ -97,7 +107,7 @@ window.ATRApp = (function () {
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(function () { /* non-blocking */ });
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
     }
   }
 
@@ -139,9 +149,7 @@ window.ATRApp = (function () {
 
   function saveSession(token, user, expiresInMs) {
     localStorage.setItem(STORAGE.SESSION, JSON.stringify({
-      token: token,
-      user: user,
-      expiresAt: Date.now() + (expiresInMs || 8 * 3600 * 1000)
+      token: token, user: user, expiresAt: Date.now() + (expiresInMs || 8 * 3600 * 1000)
     }));
   }
 
@@ -176,11 +184,11 @@ window.ATRApp = (function () {
       return;
     }
 
-    var username = document.getElementById('loginUsername').value.trim();
-    var password = document.getElementById('loginPassword').value;
-
     try {
-      var res = await apiCall('login', { username: username, password: password });
+      var res = await apiCall('login', {
+        username: document.getElementById('loginUsername').value.trim(),
+        password: document.getElementById('loginPassword').value
+      });
       state.token = res.token;
       state.user = res.user;
       saveSession(res.token, res.user, res.expiresInMs);
@@ -207,7 +215,7 @@ window.ATRApp = (function () {
       localStorage.setItem(STORAGE.CACHE, JSON.stringify(data));
     } catch (err) {
       var cached = null;
-      try { cached = JSON.parse(localStorage.getItem(STORAGE.CACHE) || 'null'); } catch (e) { /* ignore */ }
+      try { cached = JSON.parse(localStorage.getItem(STORAGE.CACHE) || 'null'); } catch (e) {}
       if (cached && !navigator.onLine) {
         applyBootstrapData(cached);
         toast('Offline Mode: Loaded cached village assets.', 'ok');
@@ -226,7 +234,15 @@ window.ATRApp = (function () {
     state.assets = data.assets || [];
     state.mapLayers = data.mapLayers || [];
     state.matrix = data.matrix || {};
+    state.latestByTag = data.latestByTag || {};
+    state.monthlyByTag = data.monthlyByTag || {};
     state.kpis = data.kpis || {};
+
+    if (!state.selectedMonth) {
+      state.selectedMonth = state.kpis.currentMonthKey || new Date().toISOString().slice(0, 7);
+    }
+    var dashMonthEl = document.getElementById('dashMonthSelect');
+    if (dashMonthEl) dashMonthEl.value = state.selectedMonth;
 
     var title = state.config.APP_TITLE || 'A-Tracker';
     document.getElementById('hdrAppTitle').textContent = title.toUpperCase();
@@ -244,15 +260,19 @@ window.ATRApp = (function () {
     renderTagStudio();
     renderReportsView();
     if (state.user && state.user.role === 'ADMIN') renderAdminStudio();
-    if (document.getElementById('view-map').classList.contains('active')) window.ATRMap.refresh(state);
+
+    // Refresh 3D maps smoothly
+    if (window.ATRMap) {
+      window.ATRMap.initDashboardMap(state, { toast: toast });
+      window.ATRMap.refreshAll(state);
+    }
   }
 
   function applyRoleVisibility() {
     var role = state.user ? state.user.role : 'VIEWER';
     document.querySelectorAll('[data-roles]').forEach(function (el) {
       var allowed = el.getAttribute('data-roles').split(',');
-      if (allowed.indexOf(role) === -1) el.classList.add('hidden');
-      else el.classList.remove('hidden');
+      el.classList.toggle('hidden', allowed.indexOf(role) === -1);
     });
   }
 
@@ -283,8 +303,12 @@ window.ATRApp = (function () {
     });
     toggleSidebar(false);
 
-    if (viewName === 'map') {
-      window.ATRMap.init(state, {
+    if (viewName === 'dashboard') {
+      if (window.ATRMap && !state.activeCategoryReport) {
+        setTimeout(function () { window.ATRMap.initDashboardMap(state, { toast: toast }); }, 100);
+      }
+    } else if (viewName === 'map') {
+      window.ATRMap.initStudioMap(state, {
         toast: toast,
         onSavePin: saveMapPinToServer,
         onSaveLayer: saveMapLayerToServer,
@@ -300,20 +324,65 @@ window.ATRApp = (function () {
     }
   }
 
-  /* ============================ VIEW 1: DASHBOARD (CATEGORY CARDS -> DRILLDOWN) ============================ */
+  /* ============================ MONTHLY METRICS RESOLVER ============================ */
+
+  function getAssetMonthlyState(asset, monthKey) {
+    var mRec = (state.monthlyByTag[asset.assetTag] && state.monthlyByTag[asset.assetTag][monthKey]) || null;
+    var lRec = state.latestByTag[asset.assetTag] || null;
+    var rec = mRec || lRec;
+    var status = mRec ? mRec.status : (asset.lastStatus || 'PENDING');
+    var checkedInMonth = Boolean(mRec || (asset.lastInspectionDate && asset.lastInspectionDate.indexOf(monthKey) === 0));
+    var defects = rec ? (rec.criticalFailures || '') : '';
+    var remarks = rec ? (rec.remarks || '') : '';
+    return {
+      status: status,
+      checkedInMonth: checkedInMonth,
+      date: mRec ? mRec.date : (asset.lastInspectionDate || '—'),
+      defects: defects,
+      remarks: remarks,
+      hasIssue: status === 'FAIL' || Boolean(defects) || Boolean(remarks)
+    };
+  }
+
+  function computeDashboardMetrics(monthKey) {
+    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+    var total = active.length, checked = 0, passed = 0, failed = 0, expiring = 0, pinned = 0, issues = 0;
+
+    active.forEach(function (a) {
+      var st = getAssetMonthlyState(a, monthKey);
+      if (st.checkedInMonth) checked++;
+      if (st.status === 'PASS') passed++;
+      else if (st.status === 'FAIL') failed++;
+      if (st.hasIssue) issues++;
+      if (a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30) expiring++;
+      if (a.latitude !== '' && a.longitude !== '') pinned++;
+    });
+
+    var evalCnt = passed + failed;
+    return {
+      total: total, checked: checked, passed: passed, failed: failed,
+      pending: total - evalCnt, expiring: expiring, pinned: pinned, issues: issues,
+      coveragePct: total > 0 ? Math.round((checked / total) * 1000) / 10 : 0,
+      compliancePct: evalCnt > 0 ? Math.round((passed / evalCnt) * 1000) / 10 : 0
+    };
+  }
+
+  /* ============================ VIEW 1: MODERN COMMAND DASHBOARD ============================ */
 
   function renderDashboard() {
-    var k = state.kpis || {};
+    var mKey = state.selectedMonth || state.kpis.currentMonthKey || new Date().toISOString().slice(0, 7);
+    var m = computeDashboardMetrics(mKey);
+
     document.getElementById('dashPeriodSub').textContent =
-      'Period: ' + (k.currentMonthKey || '') + ' | ' + (state.config.ORG_NAME || "SOS Children's Villages Palestine");
+      'Reporting Month: ' + mKey + ' | ' + (state.config.ORG_NAME || "SOS Children's Villages Palestine");
 
     var kpiDefs = [
-      { lbl: 'Active Assets', val: k.totalAssets || 0, sub: 'Registered units', accent: 'var(--cyan)' },
-      { lbl: 'Monthly Coverage', val: (k.monthlyCoveragePct || 0) + '%', sub: (k.inspectedThisMonth || 0) + '/' + (k.totalAssets || 0) + ' checked', accent: 'var(--cyan)' },
-      { lbl: 'Pure Compliance', val: (k.pureCompliancePct || 0) + '%', sub: (k.passedLatest || 0) + ' passed', accent: 'var(--green)' },
-      { lbl: 'Action Needed', val: k.failedLatest || 0, sub: 'Critical failures', accent: 'var(--red)' },
-      { lbl: 'Expiring <=30d', val: k.expiringSoon || 0, sub: 'Service due', accent: 'var(--amber)' },
-      { lbl: 'GPS Pinned', val: (k.pinnedGPS || 0) + '/' + (k.totalAssets || 0), sub: 'Village GIS', accent: 'var(--green)' }
+      { lbl: 'Active Assets', val: m.total, sub: 'Registered units', accent: 'var(--cyan)' },
+      { lbl: 'Monthly Coverage', val: m.coveragePct + '%', sub: m.checked + '/' + m.total + ' in ' + mKey, accent: 'var(--cyan)' },
+      { lbl: 'Pure Compliance', val: m.compliancePct + '%', sub: m.passed + ' compliant', accent: 'var(--green)' },
+      { lbl: 'Action Needed', val: m.failed, sub: 'Critical failures', accent: 'var(--red)' },
+      { lbl: 'Expiring <=30d', val: m.expiring, sub: 'Refill / service', accent: 'var(--amber)' },
+      { lbl: '3D GIS Pinned', val: m.pinned + '/' + m.total, sub: 'Mapped in 3D', accent: 'var(--green)' }
     ];
 
     document.getElementById('kpiGrid').innerHTML = kpiDefs.map(function (item) {
@@ -323,60 +392,180 @@ window.ATRApp = (function () {
         '<div class="kpi-sub">' + item.sub + '</div></div>';
     }).join('');
 
-    // Populate drill-down filter dropdowns
-    var catSel = document.getElementById('filterCategory');
-    var prevCat = catSel.value;
-    catSel.innerHTML = '<option value="ALL">All Categories</option>' +
-      state.categories.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>'; }).join('');
-    if (state.activeDashCategory) catSel.value = state.activeDashCategory;
-    else if (prevCat) catSel.value = prevCat;
+    // Update Master Report collapsed badge without rendering the full table (zero clutter!)
+    var defectPill = document.getElementById('dashMasterDefectPill');
+    if (defectPill) {
+      if (m.issues > 0) {
+        defectPill.className = 'badge badge-fail';
+        defectPill.textContent = m.issues + ' Defect / Remark(s)';
+      } else {
+        defectPill.className = 'badge badge-pass';
+        defectPill.textContent = '0 Active Issues';
+      }
+    }
 
-    var locSel = document.getElementById('filterLocation');
-    var prevLoc = locSel.value;
-    var uniqueLocs = Array.from(new Set(state.assets.map(function (a) { return a.location; }))).sort();
-    locSel.innerHTML = '<option value="ALL">All Locations</option>' +
-      uniqueLocs.map(function (l) { return '<option value="' + esc(l) + '">' + esc(l) + '</option>'; }).join('');
-    if (prevLoc) locSel.value = prevLoc;
-
-    renderCategoryCards();
     renderCharts();
+    renderCategoryCards();
 
-    if (state.activeDashCategory) {
-      document.getElementById('dashCategoriesLevel').classList.add('hidden');
-      document.getElementById('dashAssetsLevel').classList.remove('hidden');
-      updateDrilldownHeader();
-      renderAssetCards();
+    if (state.masterReportOpen) {
+      renderMasterSummaryReport();
+    }
+
+    if (state.activeCategoryReport) {
+      document.getElementById('dashHomeLevel').classList.add('hidden');
+      document.getElementById('dashCategoryReportLevel').classList.remove('hidden');
+      renderCategoryUnifiedReport(state.activeCategoryReport);
     } else {
-      document.getElementById('dashCategoriesLevel').classList.remove('hidden');
-      document.getElementById('dashAssetsLevel').classList.add('hidden');
+      document.getElementById('dashHomeLevel').classList.remove('hidden');
+      document.getElementById('dashCategoryReportLevel').classList.add('hidden');
     }
   }
+
+  /* ---- 1. Color-Coded Charts per Asset Category ---- */
+
+  function renderCharts() {
+    if (typeof Chart === 'undefined') return;
+    var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    var tickColor = isLight ? '#334155' : '#cbd5e1';
+    var gridColor = isLight ? '#e2e8f0' : 'rgba(148,163,184,0.14)';
+    var borderCol = isLight ? '#ffffff' : '#182336';
+    var mKey = state.selectedMonth;
+    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+
+    var labels = [], counts = [], compPcts = [], colors = [], passedCounts = [], failedCounts = [];
+
+    state.categories.filter(function (c) { return c.active; }).forEach(function (c) {
+      var list = active.filter(function (a) { return a.category === c.code; });
+      var col = window.ATRMap.getCategoryColor(c.code, state.categories);
+      var p = 0, f = 0;
+      list.forEach(function (a) {
+        var st = getAssetMonthlyState(a, mKey).status;
+        if (st === 'PASS') p++;
+        else if (st === 'FAIL') f++;
+      });
+      var comp = (p + f) > 0 ? Math.round((p / (p + f)) * 1000) / 10 : 0;
+
+      labels.push(c.code + ' — ' + c.name.split('/')[0].trim());
+      counts.push(list.length);
+      compPcts.push(comp);
+      passedCounts.push(p);
+      failedCounts.push(f);
+      colors.push(col);
+    });
+
+    // Bar Chart: Each Asset Type in its Signature Color (Total Units + Compliance Tooltip)
+    if (state.charts.cat) state.charts.cat.destroy();
+    var barCanvas = document.getElementById('catChart');
+    if (barCanvas) {
+      state.charts.cat = new Chart(barCanvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Active Units',
+            data: counts,
+            backgroundColor: colors.map(function (hex) { return hex + 'cc'; }),
+            borderColor: colors,
+            borderWidth: 2,
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 350 },
+          scales: {
+            x: { ticks: { color: tickColor, font: { size: 11, weight: 'bold' } }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: function (ctx) {
+                  var i = ctx.dataIndex;
+                  return 'Compliance (' + mKey + '): ' + compPcts[i] + '% | Pass: ' + passedCounts[i] + ' | Fail: ' + failedCounts[i];
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // Doughnut Chart: Colored per Asset Category (Shows full color-coded distribution)
+    if (state.charts.status) state.charts.status.destroy();
+    var donutCanvas = document.getElementById('statusChart');
+    if (donutCanvas) {
+      state.charts.status = new Chart(donutCanvas.getContext('2d'), {
+        type: 'doughnut',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: counts.map(function (n) { return n; }),
+            backgroundColor: colors,
+            borderColor: borderCol,
+            borderWidth: 3,
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 350 },
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'right', labels: { color: tickColor, font: { size: 11 }, usePointStyle: true, padding: 12 } },
+            tooltip: {
+              callbacks: {
+                label: function (ctx) {
+                  var i = ctx.dataIndex;
+                  return ' ' + ctx.label + ': ' + counts[i] + ' units (' + compPcts[i] + '% compliant)';
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+
+  /* ---- 3. Category Cards w/ Custom Equipment Icons & Monthly Compliance ---- */
 
   function renderCategoryCards() {
     var grid = document.getElementById('categoryCardsGrid');
     var activeAssets = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+    var mKey = state.selectedMonth;
     var isAdmin = state.user && state.user.role === 'ADMIN';
     var canInspect = state.user && state.user.role !== 'VIEWER';
 
     grid.innerHTML = state.categories.filter(function (c) { return c.active; }).map(function (c) {
       var list = activeAssets.filter(function (a) { return a.category === c.code; });
-      var total = list.length;
-      var pass = list.filter(function (a) { return a.lastStatus === 'PASS'; }).length;
-      var fail = list.filter(function (a) { return a.lastStatus === 'FAIL'; }).length;
+      var col = window.ATRMap.getCategoryColor(c.code, state.categories);
+      var iconSvg = window.ATRMap.getCategoryIconSvg(c.code);
+      var total = list.length, pass = 0, fail = 0, checked = 0;
+
+      list.forEach(function (a) {
+        var st = getAssetMonthlyState(a, mKey);
+        if (st.checkedInMonth) checked++;
+        if (st.status === 'PASS') pass++;
+        else if (st.status === 'FAIL') fail++;
+      });
+
       var pend = total - pass - fail;
       var evalCnt = pass + fail;
       var compPct = evalCnt > 0 ? Math.round((pass / evalCnt) * 1000) / 10 : 0;
-      var compLbl = evalCnt > 0 ? compPct + '%' : 'N/A';
+      var compLbl = evalCnt > 0 ? compPct + '%' : 'Not Checked';
       var barColor = evalCnt === 0 ? '#64748b' : (compPct >= 80 ? 'var(--green)' : (compPct >= 50 ? 'var(--amber)' : 'var(--red)'));
 
-      // Sub-type summary string (e.g., "10 Powder (Manual) • 4 CO2 (Manual)")
       var subMap = {};
       list.forEach(function (a) { subMap[a.subType] = (subMap[a.subType] || 0) + 1; });
       var subSummary = Object.keys(subMap).map(function (st) { return subMap[st] + ' ' + st; }).join(' • ') || 'No units registered yet';
 
-      return '<article class="cat-card" style="--cat-color:' + esc(c.color || '#00f0ff') + '">' +
-        '<div class="cat-card-head" onclick="window.ATRApp.openCategoryDrilldown(\'' + esc(c.code) + '\')">' +
-          '<div>' +
+      return '<article class="cat-card" style="--cat-color:' + esc(col) + '" onclick="window.ATRApp.openCategoryReport(\'' + esc(c.code) + '\')">' +
+        '<div class="cat-card-top">' +
+          '<div class="cat-icon-orb">' + iconSvg + '</div>' +
+          '<div class="cat-card-title-group">' +
             '<span class="cat-code-pill">' + esc(c.code) + '</span>' +
             '<div class="cat-card-title">' + esc(c.name) + '</div>' +
           '</div>' +
@@ -384,7 +573,7 @@ window.ATRApp = (function () {
         '</div>' +
         '<div class="cat-subtypes">' + esc(subSummary) + '</div>' +
         '<div>' +
-          '<div class="cat-comp-row"><span class="muted">Pure Compliance</span><span style="color:' + barColor + '">' + compLbl + '</span></div>' +
+          '<div class="cat-comp-row"><span class="muted">Compliance (' + esc(mKey) + ') &bull; ' + checked + '/' + total + ' checked</span><span style="color:' + barColor + '">' + compLbl + '</span></div>' +
           '<div class="mini-bar"><div class="mini-bar-fill" style="width:' + compPct + '%;background:' + barColor + '"></div></div>' +
         '</div>' +
         '<div class="cat-metrics-strip">' +
@@ -392,50 +581,247 @@ window.ATRApp = (function () {
           '<div><span class="cat-m-val" style="color:var(--red)">' + fail + '</span><span class="cat-m-lbl">Fail</span></div>' +
           '<div><span class="cat-m-val">' + pend + '</span><span class="cat-m-lbl">Pending</span></div>' +
         '</div>' +
-        '<div class="cat-card-actions">' +
-          '<button class="btn btn-sm btn-cyan" onclick="window.ATRApp.openCategoryDrilldown(\'' + esc(c.code) + '\')">Open Units (' + total + ')</button>' +
+        '<div class="cat-card-actions" onclick="event.stopPropagation()">' +
+          '<button type="button" class="btn btn-sm btn-cyan" onclick="window.ATRApp.openCategoryReport(\'' + esc(c.code) + '\')">Open Report</button>' +
           (isAdmin
-            ? '<button class="btn btn-sm btn-green" onclick="window.ATRApp.openAddAssetForCategory(\'' + esc(c.code) + '\')">+ Add New Asset</button>'
-            : (canInspect ? '<button class="btn btn-sm btn-green" onclick="window.ATRApp.startInspectionForCategory(\'' + esc(c.code) + '\')">+ Inspect</button>' : '')) +
+            ? '<button type="button" class="btn btn-sm btn-green" onclick="window.ATRApp.openAddAssetForCategory(\'' + esc(c.code) + '\')">+ Add Asset</button>'
+            : (canInspect ? '<button type="button" class="btn btn-sm btn-green" onclick="window.ATRApp.startInspectionForCategory(\'' + esc(c.code) + '\')">+ Inspect</button>' : '')) +
         '</div>' +
       '</article>';
     }).join('');
   }
 
-  function openCategoryDrilldown(catCode) {
-    state.activeDashCategory = catCode;
-    document.getElementById('filterCategory').value = catCode;
-    document.getElementById('filterSearch').value = '';
-    document.getElementById('filterStatus').value = 'ALL';
-    document.getElementById('filterLocation').value = 'ALL';
+  /* ---- 3B. Unified Category Report View (Replaces scattered individual cards!) ---- */
 
-    document.getElementById('dashCategoriesLevel').classList.add('hidden');
-    document.getElementById('dashAssetsLevel').classList.remove('hidden');
-    updateDrilldownHeader();
-    renderAssetCards();
+  function openCategoryReport(catCode) {
+    state.activeCategoryReport = catCode;
+    document.getElementById('catRepSearch').value = '';
+    document.getElementById('catRepStatus').value = 'ALL';
+
+    document.getElementById('dashHomeLevel').classList.add('hidden');
+    document.getElementById('dashCategoryReportLevel').classList.remove('hidden');
+    renderCategoryUnifiedReport(catCode);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function closeCategoryDrilldown() {
-    state.activeDashCategory = null;
-    document.getElementById('dashAssetsLevel').classList.add('hidden');
-    document.getElementById('dashCategoriesLevel').classList.remove('hidden');
-    renderCharts();
+  function closeCategoryReport() {
+    state.activeCategoryReport = null;
+    document.getElementById('dashCategoryReportLevel').classList.add('hidden');
+    document.getElementById('dashHomeLevel').classList.remove('hidden');
+    if (window.ATRMap) setTimeout(function () { window.ATRMap.initDashboardMap(state, { toast: toast }); }, 120);
   }
 
-  function updateDrilldownHeader() {
-    var code = state.activeDashCategory;
-    var titleEl = document.getElementById('drillCategoryTitle');
-    var subEl = document.getElementById('drillCategorySub');
-    if (code === 'ALL') {
-      titleEl.textContent = 'All Registered Security Assets';
-      subEl.textContent = 'Showing all categories across SOS Gaza Village';
+  function renderCategoryUnifiedReport(catCode) {
+    var cat = state.categories.find(function (c) { return c.code === catCode; });
+    var col = window.ATRMap.getCategoryColor(catCode, state.categories);
+    var mKey = state.selectedMonth;
+    var units = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && a.category === catCode; });
+
+    var iconWrap = document.getElementById('catReportIconWrap');
+    iconWrap.innerHTML = window.ATRMap.getCategoryIconSvg(catCode);
+    iconWrap.style.borderColor = col;
+    iconWrap.style.color = col;
+
+    document.getElementById('catReportTitle').textContent = (cat ? cat.name : catCode) + ' (' + catCode + ') — Unified Audit Report';
+    document.getElementById('catReportSub').textContent = 'Reporting Month: ' + mKey + ' | ' + units.length + ' Active Units | Evaluation criteria included below';
+
+    // Populate location filter inside Category Report
+    var locSel = document.getElementById('catRepLocation');
+    var prevLoc = locSel.value;
+    var uLocs = Array.from(new Set(units.map(function (a) { return a.location; }))).sort();
+    locSel.innerHTML = '<option value="ALL">All Locations</option>' + uLocs.map(function (l) { return '<option value="' + esc(l) + '">' + esc(l) + '</option>'; }).join('');
+    if (prevLoc && uLocs.indexOf(prevLoc) !== -1) locSel.value = prevLoc;
+
+    // Category KPIs & Defects
+    var pass = 0, fail = 0, checked = 0, defects = [];
+    units.forEach(function (a) {
+      var st = getAssetMonthlyState(a, mKey);
+      if (st.checkedInMonth) checked++;
+      if (st.status === 'PASS') pass++;
+      else if (st.status === 'FAIL') fail++;
+      if (st.hasIssue) defects.push({ asset: a, st: st });
+    });
+    var evalCnt = pass + fail;
+    var compPct = evalCnt > 0 ? Math.round((pass / evalCnt) * 1000) / 10 : 0;
+
+    document.getElementById('catReportKpis').innerHTML = [
+      { lbl: 'Category Units', val: units.length, sub: checked + ' checked in ' + mKey, accent: col },
+      { lbl: 'Monthly Compliance', val: evalCnt > 0 ? compPct + '%' : 'N/A', sub: pass + ' passed / ' + evalCnt + ' eval', accent: 'var(--green)' },
+      { lbl: 'Failed / Critical', val: fail, sub: 'Immediate action needed', accent: 'var(--red)' },
+      { lbl: 'Pending Check', val: units.length - evalCnt, sub: 'Awaiting inspection', accent: 'var(--amber)' }
+    ].map(function (k) {
+      return '<div class="kpi-card" style="--accent:' + k.accent + '"><div class="kpi-label">' + k.lbl + '</div><div class="kpi-val">' + k.val + '</div><div class="kpi-sub">' + k.sub + '</div></div>';
+    }).join('');
+
+    // Defects Box
+    var defBox = document.getElementById('catReportDefectsBox');
+    if (defects.length === 0) {
+      defBox.innerHTML = '<div class="ok-banner">No critical defects or negative remarks recorded for ' + esc(cat ? cat.name : catCode) + ' in ' + esc(mKey) + '.</div>';
     } else {
-      var cat = state.categories.find(function (c) { return c.code === code; });
-      titleEl.textContent = cat ? (cat.code + ' — ' + cat.name) : code;
-      subEl.textContent = 'Individual units, compliance, GPS pin & quick actions';
+      defBox.innerHTML = '<h3 class="panel-title" style="color:var(--red);margin-bottom:8px;">Active Defects &amp; Field Remarks (' + defects.length + ')</h3>' +
+        defects.map(function (d) {
+          return '<div class="defect-banner"><b>' + esc(d.asset.assetTag) + '</b> (' + esc(d.asset.location) + ') &mdash; <span class="badge ' + (d.st.status === 'FAIL' ? 'badge-fail' : 'badge-warn') + '">' + esc(d.st.status) + '</span>' +
+            (d.st.defects ? '<div style="margin-top:4px;font-size:12px;"><b>Critical Failure:</b> ' + esc(d.st.defects) + '</div>' : '') +
+            (d.st.remarks ? '<div style="margin-top:3px;font-size:12px;"><b>Remarks:</b> ' + esc(d.st.remarks) + '</div>' : '') + '</div>';
+        }).join('');
+    }
+
+    renderCategoryReportTable(catCode);
+    renderCategoryCriteriaTable(catCode);
+  }
+
+  function renderCategoryReportTable(catCode) {
+    var mKey = state.selectedMonth;
+    var q = (document.getElementById('catRepSearch').value || '').trim().toLowerCase();
+    var loc = document.getElementById('catRepLocation').value;
+    var stFilter = document.getElementById('catRepStatus').value;
+    var canInspect = state.user && state.user.role !== 'VIEWER';
+    var isAdmin = state.user && state.user.role === 'ADMIN';
+
+    var units = state.assets.filter(function (a) {
+      if (a.activeStatus !== 'ACTIVE' || a.category !== catCode) return false;
+      var st = getAssetMonthlyState(a, mKey);
+      if (loc !== 'ALL' && a.location !== loc) return false;
+      if (stFilter === 'PASS' && st.status !== 'PASS') return false;
+      if (stFilter === 'FAIL' && st.status !== 'FAIL') return false;
+      if (stFilter === 'PENDING' && st.status !== 'PENDING') return false;
+      if (stFilter === 'EXPIRING' && !(a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30)) return false;
+      if (q) {
+        var hay = (a.assetTag + ' ' + a.subType + ' ' + a.location + ' ' + a.notes + ' ' + st.defects + ' ' + st.remarks).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    document.getElementById('catRepCountBadge').textContent = units.length + ' Units';
+    var tbody = document.getElementById('catReportTableBody');
+
+    if (units.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:18px;">No units match the selected filters.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = units.map(function (a) {
+      var st = getAssetMonthlyState(a, mKey);
+      var bCls = st.status === 'PASS' ? 'badge-pass' : (st.status === 'FAIL' ? 'badge-fail' : 'badge-pending');
+      var expWarn = a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30;
+      var noteTxt = [st.defects, st.remarks].filter(Boolean).join(' | ') || '—';
+      return '<tr>' +
+        '<td class="mono-text"><b style="color:var(--cyan)">' + esc(a.assetTag) + '</b></td>' +
+        '<td><b>' + esc(a.subType) + '</b>' + (a.sizeSpecs && a.sizeSpecs !== 'TBD' ? '<div class="muted">' + esc(a.sizeSpecs) + '</div>' : '') + '</td>' +
+        '<td>' + esc(a.location) + '<div class="muted">' + esc(a.floor) + (a.latitude !== '' ? ' &bull; GPS OK' : ' &bull; No GPS') + '</div></td>' +
+        '<td class="mono-text">' + esc(a.expirationDate || 'TBD') + (expWarn ? ' <span class="badge badge-warn">' + a.daysToExpiry + 'd</span>' : '') + '</td>' +
+        '<td class="mono-text">' + esc(st.date) + '</td>' +
+        '<td><span class="badge ' + bCls + '">' + esc(st.status) + '</span></td>' +
+        '<td class="mono-text"><b>' + (a.compliancePct === null ? 'N/A' : a.compliancePct + '%') + '</b></td>' +
+        '<td style="max-width:220px;font-size:11.5px;color:' + (st.hasIssue ? 'var(--red)' : 'var(--text-muted)') + ';">' + esc(noteTxt) + '</td>' +
+        '<td><div class="btn-row" style="gap:4px;">' +
+          (canInspect ? '<button class="btn btn-xs btn-green" onclick="window.ATRApp.startInspectionForTag(\'' + esc(a.assetTag) + '\')">Inspect</button>' : '') +
+          '<button class="btn btn-xs btn-cyan" onclick="window.ATRApp.openPassport(\'' + esc(a.assetTag) + '\')">Passport</button>' +
+          (canInspect ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openPinOnMap(\'' + esc(a.assetTag) + '\')">GPS</button>' : '') +
+          (isAdmin ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openEditAssetModal(\'' + esc(a.assetTag) + '\')">Edit</button>' : '') +
+        '</div></td></tr>';
+    }).join('');
+  }
+
+  function renderCategoryCriteriaTable(catCode) {
+    var qs = state.questions.filter(function (q) { return q.category === catCode && q.active; });
+    var tbody = document.getElementById('catReportQuestionsBody');
+    if (qs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">No inspection questions configured for this category.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = qs.map(function (q, idx) {
+      var rule = q.isCritical && q.failValues && q.failValues.length > 0 ? ('FAIL if: ' + q.failValues.join(', ')) : 'Informational / Advisory';
+      return '<tr>' +
+        '<td class="mono-text">' + (idx + 1) + '</td>' +
+        '<td class="mono-text"><b>' + esc(q.id) + '</b></td>' +
+        '<td>' + esc(q.label) + '</td>' +
+        '<td class="mono-text">' + esc(q.fieldType) + '</td>' +
+        '<td><span class="badge ' + (q.isCritical ? 'badge-fail' : 'badge-pending') + '">' + (q.isCritical ? 'CRITICAL' : 'STANDARD') + '</span></td>' +
+        '<td>' + esc(rule) + '</td></tr>';
+    }).join('');
+  }
+
+  /* ---- 4. Collapsed-by-Default Complete Master Audit Summary (Lazy-Rendered) ---- */
+
+  function toggleMasterReport() {
+    state.masterReportOpen = !state.masterReportOpen;
+    var wrap = document.getElementById('dashMasterSummaryWrap');
+    var btn = document.getElementById('toggleMasterReportBtn');
+    wrap.classList.toggle('hidden', !state.masterReportOpen);
+    btn.textContent = state.masterReportOpen ? 'Hide Full Report' : 'Open Full Report';
+    if (state.masterReportOpen) {
+      renderMasterSummaryReport();
+    } else {
+      // Clear DOM when collapsed to keep memory & scroll super lightweight
+      document.getElementById('dashMasterSummaryContainer').innerHTML = '';
     }
   }
+
+  function renderMasterSummaryReport() {
+    var container = document.getElementById('dashMasterSummaryContainer');
+    var mKey = state.selectedMonth;
+    var flt = state.masterReportFilter;
+    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
+
+    var allDefects = [];
+    active.forEach(function (a) {
+      var st = getAssetMonthlyState(a, mKey);
+      if (st.hasIssue) allDefects.push({ asset: a, st: st });
+    });
+
+    var defectsBanner = allDefects.length === 0
+      ? '<div class="ok-banner" style="margin-bottom:12px;">All evaluated security assets are compliant — zero critical defects or negative remarks in ' + esc(mKey) + '.</div>'
+      : '<div style="margin-bottom:14px;"><h4 style="color:var(--red);font-size:13px;margin-bottom:8px;">Active Defects &amp; Field Remarks (' + allDefects.length + ')</h4>' +
+        allDefects.map(function (d) {
+          return '<div class="defect-banner"><b>' + esc(d.asset.assetTag) + '</b> [' + esc(d.asset.category) + '] — ' + esc(d.asset.location) +
+            ' <span class="badge ' + (d.st.status === 'FAIL' ? 'badge-fail' : 'badge-warn') + '">' + esc(d.st.status) + '</span>' +
+            (d.st.defects ? '<div style="font-size:12px;margin-top:3px;"><b>Failure:</b> ' + esc(d.st.defects) + '</div>' : '') +
+            (d.st.remarks ? '<div style="font-size:12px;margin-top:2px;"><b>Remarks:</b> ' + esc(d.st.remarks) + '</div>' : '') + '</div>';
+        }).join('') + '</div>';
+
+    var sectionsHtml = state.categories.filter(function (c) { return c.active; }).map(function (c) {
+      var col = window.ATRMap.getCategoryColor(c.code, state.categories);
+      var catUnits = active.filter(function (a) {
+        if (a.category !== c.code) return false;
+        var st = getAssetMonthlyState(a, mKey);
+        if (flt === 'DEFECTS' && !st.hasIssue) return false;
+        if (flt === 'EXPIRING' && !(a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30)) return false;
+        return true;
+      });
+      if (flt !== 'ALL' && catUnits.length === 0) return '';
+
+      var qs = state.questions.filter(function (q) { return q.category === c.code && q.active; });
+      var rowsHtml = catUnits.length === 0
+        ? '<tr><td colspan="6" class="muted" style="text-align:center;">No active units registered yet.</td></tr>'
+        : catUnits.map(function (a) {
+            var st = getAssetMonthlyState(a, mKey);
+            var bCls = st.status === 'PASS' ? 'badge-pass' : (st.status === 'FAIL' ? 'badge-fail' : 'badge-pending');
+            var noteTxt = [st.defects, st.remarks].filter(Boolean).join(' | ') || '—';
+            return '<tr><td class="mono-text"><b style="color:var(--cyan)">' + esc(a.assetTag) + '</b></td>' +
+              '<td>' + esc(a.subType) + '</td><td>' + esc(a.location) + '</td>' +
+              '<td class="mono-text">' + esc(st.date) + '</td>' +
+              '<td><span class="badge ' + bCls + '">' + esc(st.status) + '</span></td>' +
+              '<td style="font-size:11.5px;color:' + (st.hasIssue ? 'var(--red)' : 'var(--text-muted)') + '">' + esc(noteTxt) + '</td></tr>';
+          }).join('');
+
+      return '<div class="master-cat-divider" style="--cat-color:' + esc(col) + '">' +
+          '<div style="display:flex;align-items:center;gap:8px;"><span style="color:' + esc(col) + ';display:inline-flex;width:18px;height:18px;">' + window.ATRMap.getCategoryIconSvg(c.code) + '</span>' +
+          '<b>' + esc(c.code) + ' — ' + esc(c.name) + '</b> <span class="muted">(' + catUnits.length + ' units | ' + qs.length + ' checklist criteria)</span></div>' +
+          '<button type="button" class="btn btn-xs btn-ghost" onclick="window.ATRApp.openCategoryReport(\'' + esc(c.code) + '\')">Full Category View &rarr;</button>' +
+        '</div>' +
+        '<div class="table-scroll"><table class="cyber-table"><thead><tr><th>Tag</th><th>Sub-Type</th><th>Location</th><th>Last Check</th><th>Status</th><th>Defects / Remarks</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+        '<details class="api-details" style="margin-top:8px;"><summary>View ' + qs.length + ' Evaluation Questions Used for ' + esc(c.name) + '</summary>' +
+          '<ul style="margin:8px 0 4px 18px;font-size:12px;">' +
+            qs.map(function (q) { return '<li><b>' + esc(q.label) + '</b>' + (q.isCritical ? ' <span style="color:var(--red)">(CRITICAL: FAIL if ' + esc(q.failValues.join('/')) + ')</span>' : '') + '</li>'; }).join('') +
+          '</ul></details>';
+    }).join('');
+
+    container.innerHTML = defectsBanner + (sectionsHtml || '<div class="muted" style="padding:12px;">No matching assets for this filter.</div>');
+  }
+
+  /* ============================ EDIT ASSET MODAL ============================ */
 
   function openAddAssetForCategory(catCode) {
     switchView('tags');
@@ -450,144 +836,6 @@ window.ATRApp = (function () {
     if (catCode && catCode !== 'ALL') selectInspCategory(catCode, false);
   }
 
-  function renderCharts() {
-    if (typeof Chart === 'undefined') return;
-    var isLight = document.documentElement.getAttribute('data-theme') === 'light';
-    var tickColor = isLight ? '#334155' : '#94a3b8';
-    var gridColor = isLight ? '#e2e8f0' : '#162235';
-    var borderCol = isLight ? '#ffffff' : '#080b10';
-
-    var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
-    var labels = [], passData = [], failData = [], pendData = [];
-
-    state.categories.forEach(function (c) {
-      var list = active.filter(function (a) { return a.category === c.code; });
-      if (list.length === 0) return;
-      labels.push(c.code);
-      passData.push(list.filter(function (a) { return a.lastStatus === 'PASS'; }).length);
-      failData.push(list.filter(function (a) { return a.lastStatus === 'FAIL'; }).length);
-      pendData.push(list.filter(function (a) { return a.lastStatus !== 'PASS' && a.lastStatus !== 'FAIL'; }).length);
-    });
-
-    if (state.charts.cat) state.charts.cat.destroy();
-    var catCanvas = document.getElementById('catChart');
-    if (catCanvas) {
-      state.charts.cat = new Chart(catCanvas.getContext('2d'), {
-        type: 'bar',
-        data: {
-          labels: labels,
-          datasets: [
-            { label: 'PASS', data: passData, backgroundColor: isLight ? '#15803d' : 'rgba(57, 255, 20, 0.78)' },
-            { label: 'FAIL', data: failData, backgroundColor: isLight ? '#dc2626' : 'rgba(255, 59, 92, 0.85)' },
-            { label: 'PENDING', data: pendData, backgroundColor: isLight ? '#94a3b8' : 'rgba(100, 116, 139, 0.65)' }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            x: { stacked: true, ticks: { color: tickColor }, grid: { color: gridColor } },
-            y: { stacked: true, beginAtZero: true, ticks: { color: tickColor, precision: 0 }, grid: { color: gridColor } }
-          },
-          plugins: { legend: { labels: { color: tickColor, font: { size: 11 } } } }
-        }
-      });
-    }
-
-    if (state.charts.status) state.charts.status.destroy();
-    var stCanvas = document.getElementById('statusChart');
-    if (stCanvas) {
-      state.charts.status = new Chart(stCanvas.getContext('2d'), {
-        type: 'doughnut',
-        data: {
-          labels: ['PASS', 'FAIL', 'PENDING'],
-          datasets: [{
-            data: [state.kpis.passedLatest || 0, state.kpis.failedLatest || 0, state.kpis.pendingLatest || 0],
-            backgroundColor: [isLight ? '#15803d' : '#39ff14', isLight ? '#dc2626' : '#ff3b5c', isLight ? '#94a3b8' : '#475569'],
-            borderColor: borderCol,
-            borderWidth: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          cutout: '64%',
-          plugins: { legend: { position: 'right', labels: { color: tickColor, font: { size: 11 } } } }
-        }
-      });
-    }
-  }
-
-  function renderAssetCards() {
-    var q = (document.getElementById('filterSearch').value || '').trim().toLowerCase();
-    var cat = document.getElementById('filterCategory').value;
-    var loc = document.getElementById('filterLocation').value;
-    var st = document.getElementById('filterStatus').value;
-
-    var filtered = state.assets.filter(function (a) {
-      if (a.activeStatus !== 'ACTIVE') return false;
-      if (cat !== 'ALL' && a.category !== cat) return false;
-      if (loc !== 'ALL' && a.location !== loc) return false;
-      if (st === 'PASS' && a.lastStatus !== 'PASS') return false;
-      if (st === 'FAIL' && a.lastStatus !== 'FAIL') return false;
-      if (st === 'PENDING' && a.lastStatus !== 'PENDING') return false;
-      if (st === 'EXPIRING' && !(a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30)) return false;
-      if (st === 'NO_GPS' && (a.latitude !== '' && a.longitude !== '')) return false;
-      if (q) {
-        var hay = (a.assetTag + ' ' + a.category + ' ' + a.subType + ' ' + a.location + ' ' + a.notes).toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
-    });
-
-    document.getElementById('filterCountBadge').textContent = filtered.length + ' Assets';
-    var canInspect = state.user && state.user.role !== 'VIEWER';
-    var isAdmin = state.user && state.user.role === 'ADMIN';
-
-    var grid = document.getElementById('assetCardsGrid');
-    if (filtered.length === 0) {
-      grid.innerHTML = '<div class="glass-panel panel-pad muted">No assets match the selected filters.</div>';
-      return;
-    }
-
-    grid.innerHTML = filtered.map(function (a) {
-      var stLower = (a.lastStatus || 'PENDING').toLowerCase();
-      var badgeCls = stLower === 'pass' ? 'badge-pass' : (stLower === 'fail' ? 'badge-fail' : 'badge-pending');
-      var compPct = a.compliancePct === null ? 0 : a.compliancePct;
-      var compLbl = a.compliancePct === null ? 'N/A' : compPct + '%';
-      var barColor = a.compliancePct === null ? '#64748b' : (compPct >= 80 ? 'var(--green)' : (compPct >= 50 ? 'var(--amber)' : 'var(--red)'));
-      var expText = a.daysToExpiry !== '' ? (a.daysToExpiry + 'd') : 'TBD';
-      var expWarn = a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30;
-      var hasGps = a.latitude !== '' && a.longitude !== '';
-
-      return '<article class="asset-card status-' + stLower + '">' +
-        '<div class="card-top">' +
-          '<span class="tag-chip">' + esc(a.assetTag) + '</span>' +
-          '<div class="btn-row">' +
-            (expWarn ? '<span class="badge badge-warn">EXP ' + esc(expText) + '</span>' : '') +
-            '<span class="badge ' + badgeCls + '">' + esc(a.lastStatus) + '</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="card-meta"><b>' + esc(a.subType) + '</b>' +
-          (a.sizeSpecs && a.sizeSpecs !== 'TBD' ? ' <span class="muted">(' + esc(a.sizeSpecs) + ')</span>' : '') +
-          '<div class="card-loc">' + esc(a.location) + ' <span class="mono-text">[' + esc(a.floor) + ']</span></div>' +
-        '</div>' +
-        '<div class="card-stats">' +
-          '<div><span class="card-stat-lbl">Compliance</span><span class="card-stat-val">' + compLbl + '</span></div>' +
-          '<div><span class="card-stat-lbl">Last Check</span><span class="card-stat-val">' + esc(a.lastInspectionDate || 'Never') + '</span></div>' +
-          '<div><span class="card-stat-lbl">GPS Pin</span><span class="card-stat-val" style="color:' + (hasGps ? 'var(--green)' : 'var(--amber)') + '">' + (hasGps ? 'PINNED' : 'MISSING') + '</span></div>' +
-        '</div>' +
-        '<div class="mini-bar"><div class="mini-bar-fill" style="width:' + compPct + '%;background:' + barColor + '"></div></div>' +
-        '<div class="card-actions">' +
-          (canInspect ? '<button class="btn btn-xs btn-green" onclick="window.ATRApp.startInspectionForTag(\'' + esc(a.assetTag) + '\')">+ Inspect</button>' : '') +
-          '<button class="btn btn-xs btn-cyan" onclick="window.ATRApp.openPassport(\'' + esc(a.assetTag) + '\')">Report</button>' +
-          (canInspect ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openPinOnMap(\'' + esc(a.assetTag) + '\')">GPS Pin</button>' : '') +
-          (isAdmin ? '<button class="btn btn-xs btn-ghost" onclick="window.ATRApp.openEditAssetModal(\'' + esc(a.assetTag) + '\')">Edit</button>' : '') +
-        '</div>' +
-      '</article>';
-    }).join('');
-  }
-
   function openEditAssetModal(tag) {
     var a = findAsset(tag);
     if (!a) return;
@@ -600,12 +848,9 @@ window.ATRApp = (function () {
       return '<option value="' + esc(l.name) + '">' + esc(l.name) + '</option>';
     }).join('');
     if (!Array.from(locSel.options).some(function (o) { return o.value === a.location; })) {
-      var extra = document.createElement('option');
-      extra.value = a.location; extra.textContent = a.location;
-      locSel.appendChild(extra);
+      var extra = document.createElement('option'); extra.value = a.location; extra.textContent = a.location; locSel.appendChild(extra);
     }
     locSel.value = a.location;
-
     document.getElementById('eaFloor').value = a.floor || 'Outdoor';
     document.getElementById('eaSize').value = a.sizeSpecs || '';
     document.getElementById('eaExpiry').value = a.expirationDate || '';
@@ -615,13 +860,11 @@ window.ATRApp = (function () {
     document.getElementById('editAssetModal').classList.remove('hidden');
   }
 
-  /* ============================ VIEW 2: PROGRESSIVE INSPECTION ============================ */
+  /* ============================ VIEW 2: PROGRESSIVE INSPECTION (COMPACT ZONE LOCATIONS) ============================ */
 
   function initInspectionMeta() {
-    var today = new Date().toISOString().slice(0, 10);
     var dateEl = document.getElementById('inspDate');
-    if (dateEl && !dateEl.value) dateEl.value = today;
-
+    if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
     var doneEl = document.getElementById('inspDoneBy');
     if (doneEl && !doneEl.value) {
       doneEl.value = state.config.DEFAULT_INSPECTOR || (state.user ? state.user.fullName + ' — ' + state.user.jobTitle : '');
@@ -631,6 +874,7 @@ window.ATRApp = (function () {
 
   function resetInspectionForm() {
     state.insp = resetInspObj();
+    state.inspActiveZone = 'ASSIGNED';
     document.getElementById('inspectionForm').reset();
     document.getElementById('inspDate').value = new Date().toISOString().slice(0, 10);
     document.getElementById('inspDoneBy').value = state.config.DEFAULT_INSPECTOR || '';
@@ -653,7 +897,7 @@ window.ATRApp = (function () {
     selectInspCategory(asset.category, true);
     selectInspLocation(asset.location, true);
     selectInspAsset(asset.assetTag);
-    toast('Loaded ' + asset.assetTag + ' for fast monthly inspection.', 'ok');
+    toast('Loaded ' + asset.assetTag + ' for monthly inspection.', 'ok');
   }
 
   function renderInspectionCategories() {
@@ -661,12 +905,12 @@ window.ATRApp = (function () {
     if (!box) return;
     box.innerHTML = state.categories.filter(function (c) { return c.active; }).map(function (c) {
       var sel = state.insp.category === c.code ? ' selected' : '';
+      var col = window.ATRMap.getCategoryColor(c.code, state.categories);
       var count = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && a.category === c.code; }).length;
       return '<button type="button" class="choice-btn' + sel + '" data-insp-cat="' + esc(c.code) + '">' +
-        '<div style="color:' + esc(c.color) + ';font-family:monospace;font-size:11px;">' + esc(c.code) + ' (' + count + ')</div>' +
-        '<div>' + esc(c.name) + '</div></button>';
+        '<div style="display:flex;align-items:center;gap:8px;"><span style="color:' + esc(col) + ';width:18px;height:18px;display:inline-flex;">' + window.ATRMap.getCategoryIconSvg(c.code) + '</span>' +
+        '<div><div style="color:' + esc(col) + ';font-family:monospace;font-size:11px;">' + esc(c.code) + ' (' + count + ')</div><div>' + esc(c.name) + '</div></div></div></button>';
     }).join('');
-
     box.querySelectorAll('[data-insp-cat]').forEach(function (btn) {
       btn.addEventListener('click', function () { selectInspCategory(btn.getAttribute('data-insp-cat'), false); });
     });
@@ -677,6 +921,7 @@ window.ATRApp = (function () {
     state.insp.location = '';
     state.insp.assetTag = '';
     state.insp.answers = {};
+    state.inspActiveZone = 'ASSIGNED';
     renderInspectionCategories();
 
     document.getElementById('stepMetaCard').classList.remove('hidden');
@@ -692,23 +937,59 @@ window.ATRApp = (function () {
 
   function renderInspectionLocations() {
     var search = (document.getElementById('inspLocSearch').value || '').trim().toLowerCase();
+    var zoneTabsEl = document.getElementById('inspZoneTabs');
     var box = document.getElementById('inspLocationChoices');
 
-    var catLocSet = new Set(
-      state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && a.category === state.insp.category; })
-        .map(function (a) { return a.location; })
-    );
-    var allLocNames = Array.from(new Set(
-      Array.from(catLocSet).concat(state.locations.filter(function (l) { return l.active; }).map(function (l) { return l.name; }))
-    ));
+    // Count units per location for the active category
+    var unitCountMap = {};
+    state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE' && a.category === state.insp.category; })
+      .forEach(function (a) { unitCountMap[a.location] = (unitCountMap[a.location] || 0) + 1; });
 
-    var filtered = allLocNames.filter(function (name) { return !search || name.toLowerCase().indexOf(search) !== -1; });
-    box.innerHTML = filtered.map(function (name) {
-      var sel = state.insp.location === name ? ' selected' : '';
-      var hasUnits = catLocSet.has(name);
-      return '<button type="button" class="choice-btn' + sel + '" data-insp-loc="' + esc(name) + '">' +
-        '<div>' + esc(name) + '</div>' +
-        '<div class="muted">' + (hasUnits ? 'Assigned unit(s) here' : 'Other village area') + '</div></button>';
+    // Build compact zone tabs
+    var activeLocs = state.locations.filter(function (l) { return l.active; });
+    var zones = ['ASSIGNED', 'ALL'].concat(Array.from(new Set(activeLocs.map(function (l) { return l.zone || 'General'; }))).sort());
+
+    // If category has no assigned units yet (e.g. CCTV), default to ALL
+    if (state.inspActiveZone === 'ASSIGNED' && Object.keys(unitCountMap).length === 0) {
+      state.inspActiveZone = 'ALL';
+    }
+
+    zoneTabsEl.innerHTML = zones.map(function (z) {
+      var lbl = z === 'ASSIGNED' ? 'Assigned Units Only' : (z === 'ALL' ? 'All Zones' : z);
+      return '<button type="button" class="zone-pill' + (state.inspActiveZone === z ? ' active' : '') + '" data-insp-zone="' + esc(z) + '">' + esc(lbl) + '</button>';
+    }).join('');
+
+    zoneTabsEl.querySelectorAll('[data-insp-zone]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.inspActiveZone = btn.getAttribute('data-insp-zone');
+        renderInspectionLocations();
+      });
+    });
+
+    // Combine registered locations + any custom asset locations
+    var locList = activeLocs.map(function (l) { return { name: l.name, zone: l.zone || 'General' }; });
+    Object.keys(unitCountMap).forEach(function (uLoc) {
+      if (!locList.some(function (x) { return x.name === uLoc; })) locList.push({ name: uLoc, zone: 'Assigned' });
+    });
+
+    var filtered = locList.filter(function (item) {
+      if (search && item.name.toLowerCase().indexOf(search) === -1 && item.zone.toLowerCase().indexOf(search) === -1) return false;
+      if (state.inspActiveZone === 'ASSIGNED') return Boolean(unitCountMap[item.name]);
+      if (state.inspActiveZone !== 'ALL' && item.zone !== state.inspActiveZone) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      box.innerHTML = '<div class="muted" style="padding:8px;">No locations match this filter. Try "All Zones".</div>';
+      return;
+    }
+
+    box.innerHTML = filtered.map(function (item) {
+      var cnt = unitCountMap[item.name] || 0;
+      var sel = state.insp.location === item.name ? ' selected' : '';
+      return '<button type="button" class="loc-chip-btn' + sel + '" data-insp-loc="' + esc(item.name) + '">' +
+        '<span>' + esc(item.name) + '</span>' +
+        (cnt > 0 ? '<span class="loc-unit-dot">' + cnt + '</span>' : '') + '</button>';
     }).join('');
 
     box.querySelectorAll('[data-insp-loc]').forEach(function (btn) {
@@ -810,8 +1091,7 @@ window.ATRApp = (function () {
       } else if (q.fieldType === 'checkbox') {
         var arrVal = Array.isArray(val) ? val : [];
         inputHtml = '<div class="choice-grid">' + (q.options || []).map(function (opt) {
-          var chk = arrVal.indexOf(opt) !== -1 ? 'checked' : '';
-          return '<label class="choice-btn"><input type="checkbox" data-qchk="' + esc(q.id) + '" value="' + esc(opt) + '" ' + chk + '> ' + esc(opt) + '</label>';
+          return '<label class="choice-btn"><input type="checkbox" data-qchk="' + esc(q.id) + '" value="' + esc(opt) + '" ' + (arrVal.indexOf(opt) !== -1 ? 'checked' : '') + '> ' + esc(opt) + '</label>';
         }).join('') + '</div>';
       } else if (q.fieldType === 'date') {
         inputHtml = '<input type="date" data-qinput="' + esc(q.id) + '" value="' + esc(val || '') + '"' + (q.required ? ' required' : '') + '>';
@@ -856,14 +1136,12 @@ window.ATRApp = (function () {
         updateInspectionProgress(); updateLiveVerdict();
       });
     });
-
     container.querySelectorAll('[data-qinput]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         state.insp.answers[inp.getAttribute('data-qinput')] = inp.value;
         updateInspectionProgress(); updateLiveVerdict();
       });
     });
-
     container.querySelectorAll('[data-qcond]').forEach(function (inp) {
       inp.addEventListener('input', function () { state.insp.answers[inp.getAttribute('data-qcond') + '__comment'] = inp.value; });
     });
@@ -951,13 +1229,11 @@ window.ATRApp = (function () {
       var q = qs[i], val = state.insp.answers[q.id];
       if (q.required && (!val || (Array.isArray(val) && val.length === 0))) {
         toast('Missing required answer: ' + q.label, 'err');
-        scrollSmooth('qcard_' + q.id);
-        return;
+        scrollSmooth('qcard_' + q.id); return;
       }
       if (shouldShowConditional(q, val) && !(state.insp.answers[q.id + '__comment'] || '').trim()) {
         toast('Please enter required comment for: ' + q.label, 'err');
-        scrollSmooth('qcard_' + q.id);
-        return;
+        scrollSmooth('qcard_' + q.id); return;
       }
     }
 
@@ -978,8 +1254,7 @@ window.ATRApp = (function () {
     if (!navigator.onLine) {
       enqueueOfflineInspection(payload);
       toast('Saved offline! Will sync when internet returns.', 'ok');
-      resetInspectionForm();
-      return;
+      resetInspectionForm(); return;
     }
 
     try {
@@ -1037,10 +1312,9 @@ window.ATRApp = (function () {
   async function saveMapPinToServer(pin, onDone) {
     try {
       await apiCall('updateAssetGPS', { assetTag: pin.tag, latitude: pin.lat, longitude: pin.lng, gpsAccuracy: pin.accuracy, floor: pin.floor });
-      toast('Saved GPS coordinates for ' + pin.tag + '!', 'ok');
+      toast('Saved 3D GPS coordinates for ' + pin.tag + '!', 'ok');
       if (onDone) onDone();
       await loadBootstrap(true);
-      window.ATRMap.refresh(state);
     } catch (err) { toast('Failed to save GPS: ' + err.message, 'err'); }
   }
   async function saveMapLayerToServer(layerObj, onDone) {
@@ -1049,7 +1323,6 @@ window.ATRApp = (function () {
       toast('Saved map layer: ' + layerObj.name, 'ok');
       if (onDone) onDone();
       await loadBootstrap(true);
-      window.ATRMap.refresh(state);
     } catch (err) { toast('Failed to save map layer: ' + err.message, 'err'); }
   }
   async function deleteMapLayerOnServer(layerId) {
@@ -1058,7 +1331,6 @@ window.ATRApp = (function () {
       await apiCall('deleteMapLayer', { id: layerId });
       toast('Map layer deleted.', 'ok');
       await loadBootstrap(true);
-      window.ATRMap.refresh(state);
     } catch (err) { toast('Delete failed: ' + err.message, 'err'); }
   }
 
@@ -1070,21 +1342,30 @@ window.ATRApp = (function () {
     var locSel = document.getElementById('newAssetLocation');
 
     if (catSel) {
-      var prevNewCat = catSel.value;
+      var prev = catSel.value;
       catSel.innerHTML = state.categories.filter(function (c) { return c.active; }).map(function (c) {
         return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + ' (Next #' + c.nextNumber + ')</option>';
       }).join('');
-      if (prevNewCat) catSel.value = prevNewCat;
+      if (prev) catSel.value = prev;
     }
     if (qrCat) {
-      var prev = qrCat.value;
+      var prevQ = qrCat.value;
       qrCat.innerHTML = '<option value="ALL">All Categories</option>' +
         state.categories.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + '</option>'; }).join('');
-      if (prev) qrCat.value = prev;
+      if (prevQ) qrCat.value = prevQ;
     }
     if (locSel) {
-      locSel.innerHTML = state.locations.filter(function (l) { return l.active; }).map(function (l) {
-        return '<option value="' + esc(l.name) + '">' + esc(l.name) + ' (' + esc(l.zone) + ')</option>';
+      // Group locations cleanly by Zone inside <optgroup>
+      var byZone = {};
+      state.locations.filter(function (l) { return l.active; }).forEach(function (l) {
+        var z = l.zone || 'General';
+        if (!byZone[z]) byZone[z] = [];
+        byZone[z].push(l);
+      });
+      locSel.innerHTML = Object.keys(byZone).sort().map(function (z) {
+        return '<optgroup label="' + esc(z) + '">' +
+          byZone[z].map(function (l) { return '<option value="' + esc(l.name) + '">' + esc(l.name) + '</option>'; }).join('') +
+          '</optgroup>';
       }).join('');
     }
     renderQrSelectorAndGrid();
@@ -1152,30 +1433,43 @@ window.ATRApp = (function () {
     } catch (err) { toast('Failed to create asset: ' + err.message, 'err'); }
   }
 
-  /* ============================ VIEW 5: REPORTS, SHAREPOINT & OUTLOOK EMAIL ============================ */
+  /* ============================ VIEW 5: REPORTS, PDF, WORD (.DOCX) & OUTLOOK ============================ */
 
   function renderReportsView() {
     var mInp = document.getElementById('reportMonthInput');
-    if (mInp && !mInp.value) mInp.value = state.kpis.currentMonthKey || new Date().toISOString().slice(0, 7);
+    if (mInp && !mInp.value) mInp.value = state.selectedMonth || new Date().toISOString().slice(0, 7);
+
+    var scopeSel = document.getElementById('reportScopeSelect');
+    if (scopeSel) {
+      var prev = scopeSel.value;
+      scopeSel.innerHTML = '<option value="MASTER">Complete Master Report (All Categories)</option>' +
+        state.categories.filter(function (c) { return c.active; }).map(function (c) {
+          return '<option value="' + esc(c.code) + '">' + esc(c.code) + ' — ' + esc(c.name) + ' Report</option>';
+        }).join('');
+      if (prev) scopeSel.value = prev;
+    }
     buildOutlookEmailPreview();
   }
 
   function buildOutlookEmailPreview() {
     var includeGps = document.getElementById('optIncludeGpsEmail').checked;
-    var monthKey = document.getElementById('reportMonthInput').value || state.kpis.currentMonthKey || '';
-    var k = state.kpis || {};
+    var monthKey = document.getElementById('reportMonthInput').value || state.selectedMonth || '';
+    var m = computeDashboardMetrics(monthKey);
     var active = state.assets.filter(function (a) { return a.activeStatus === 'ACTIVE'; });
-    var failed = active.filter(function (a) { return a.lastStatus === 'FAIL'; });
+    var failed = active.filter(function (a) { return getAssetMonthlyState(a, monthKey).status === 'FAIL'; });
     var expiring = active.filter(function (a) { return a.daysToExpiry !== '' && Number(a.daysToExpiry) <= 30; });
 
     document.getElementById('emailSubjectPreview').value =
       (state.config.EMAIL_SUBJECT_PREFIX || '[SOS Gaza Security] Monthly Fixed Assets Compliance Report') + ' — ' + monthKey;
 
-    var catRows = state.categories.map(function (c) {
+    var catRows = state.categories.filter(function (c) { return c.active; }).map(function (c) {
       var list = active.filter(function (a) { return a.category === c.code; });
       if (list.length === 0) return '';
-      var p = list.filter(function (a) { return a.lastStatus === 'PASS'; }).length;
-      var f = list.filter(function (a) { return a.lastStatus === 'FAIL'; }).length;
+      var p = 0, f = 0;
+      list.forEach(function (a) {
+        var st = getAssetMonthlyState(a, monthKey).status;
+        if (st === 'PASS') p++; else if (st === 'FAIL') f++;
+      });
       var rate = (p + f) > 0 ? ((p / (p + f)) * 100).toFixed(1) + '%' : 'N/A';
       return '<tr><td style="padding:6px;border:1px solid #d1d5db;"><b>' + esc(c.code) + '</b> — ' + esc(c.name) + '</td>' +
         '<td style="padding:6px;border:1px solid #d1d5db;text-align:center;">' + list.length + '</td>' +
@@ -1187,11 +1481,14 @@ window.ATRApp = (function () {
     var failRows = failed.length === 0
       ? '<p style="color:#15803d;"><b>No critical asset failures recorded.</b></p>'
       : '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;"><thead><tr style="background:#7f1d1d;color:#fff;">' +
-        '<th style="padding:6px;text-align:left;">Asset Tag</th><th style="padding:6px;text-align:left;">Type</th><th style="padding:6px;text-align:left;">Location</th><th style="padding:6px;text-align:left;">Last Check</th>' +
+        '<th style="padding:6px;text-align:left;">Asset Tag</th><th style="padding:6px;text-align:left;">Location</th><th style="padding:6px;text-align:left;">Defect / Failure</th>' +
         (includeGps ? '<th style="padding:6px;text-align:left;">Map</th>' : '') + '</tr></thead><tbody>' +
         failed.map(function (a) {
+          var st = getAssetMonthlyState(a, monthKey);
           var mapCell = includeGps ? '<td style="padding:6px;border:1px solid #e5e7eb;">' + (a.latitude !== '' ? '<a href="https://www.google.com/maps?q=' + a.latitude + ',' + a.longitude + '">Open</a>' : '—') + '</td>' : '';
-          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;"><b>' + esc(a.assetTag) + '</b></td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.subType) + '</td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.location) + '</td><td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.lastInspectionDate || '—') + '</td>' + mapCell + '</tr>';
+          return '<tr><td style="padding:6px;border:1px solid #e5e7eb;"><b>' + esc(a.assetTag) + '</b> (' + esc(a.subType) + ')</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;">' + esc(a.location) + '</td>' +
+            '<td style="padding:6px;border:1px solid #e5e7eb;color:#b91c1c;">' + esc(st.defects || st.remarks || 'Failed critical check') + '</td>' + mapCell + '</tr>';
         }).join('') + '</tbody></table>';
 
     var expHtml = expiring.length === 0 ? '' :
@@ -1206,15 +1503,15 @@ window.ATRApp = (function () {
       '<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:13px;line-height:1.5;">' +
       '<p>' + intro + '</p>' +
       '<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:12px;"><tr>' +
-      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;">' + (k.totalAssets || 0) + '</div><div style="font-size:10px;color:#475569;">ACTIVE ASSETS</div></td>' +
-      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#005691;">' + (k.monthlyCoveragePct || 0) + '%</div><div style="font-size:10px;color:#475569;">MONTHLY COVERAGE</div></td>' +
-      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#15803d;">' + (k.pureCompliancePct || 0) + '%</div><div style="font-size:10px;color:#475569;">PURE COMPLIANCE</div></td>' +
-      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#b91c1c;">' + (k.failedLatest || 0) + '</div><div style="font-size:10px;color:#475569;">ACTION NEEDED</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;">' + m.total + '</div><div style="font-size:10px;color:#475569;">ACTIVE ASSETS</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#005691;">' + m.coveragePct + '%</div><div style="font-size:10px;color:#475569;">MONTHLY COVERAGE</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#15803d;">' + m.compliancePct + '%</div><div style="font-size:10px;color:#475569;">PURE COMPLIANCE</div></td>' +
+      '<td style="padding:8px;border:1px solid #cbd5e1;background:#f8fafc;text-align:center;"><div style="font-size:16px;font-weight:bold;color:#b91c1c;">' + m.failed + '</div><div style="font-size:10px;color:#475569;">ACTION NEEDED</div></td>' +
       '</tr></table>' +
       '<h4 style="color:#005691;margin:12px 0 6px;">Compliance Breakdown by Category (' + esc(monthKey) + ')</h4>' +
       '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;"><thead><tr style="background:#0f172a;color:#fff;"><th style="padding:6px;text-align:left;">Category</th><th style="padding:6px;">Total</th><th style="padding:6px;">Passed</th><th style="padding:6px;">Failed</th><th style="padding:6px;">Compliance</th></tr></thead><tbody>' + catRows + '</tbody></table>' +
-      '<h4 style="color:#b91c1c;margin:12px 0 6px;">Action Required / Failed Assets</h4>' + failRows + expHtml +
-      '<p style="margin-top:14px;">The updated 5-sheet Master Audit Excel workbook and lightweight Monthly PDF have been published to the shared SharePoint folder.</p>' +
+      '<h4 style="color:#b91c1c;margin:12px 0 6px;">Action Required / Critical Failures</h4>' + failRows + expHtml +
+      '<p style="margin-top:14px;">The updated 5-sheet SharePoint Excel workbook and structured PDF/Word reports (including full inspection criteria &amp; defects) have been archived.</p>' +
       '<p style="margin-top:12px;">' + sig + '</p><hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0 8px;">' +
       '<p style="font-size:10px;color:#64748b;text-align:center;">' + footer + '</p></div>';
   }
@@ -1227,10 +1524,10 @@ window.ATRApp = (function () {
           'text/html': new Blob([box.innerHTML], { type: 'text/html' }),
           'text/plain': new Blob([box.innerText], { type: 'text/plain' })
         })]);
-        toast('Formatted HTML email copied! Paste directly into Outlook (Ctrl+V).', 'ok');
+        toast('Formatted HTML email copied! Paste into Outlook (Ctrl+V).', 'ok');
         return;
       }
-    } catch (e) { /* fallback */ }
+    } catch (e) {}
     var range = document.createRange(); range.selectNodeContents(box);
     var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
     document.execCommand('copy'); sel.removeAllRanges();
@@ -1246,24 +1543,39 @@ window.ATRApp = (function () {
       });
       downloadBase64File(res.base64, res.fileName, res.mimeType);
       var box = document.getElementById('xlsxDriveLinkBox');
-      box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
-      box.classList.remove('hidden');
+      if (box) {
+        box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
+        box.classList.remove('hidden');
+      }
       toast('Clean 5-sheet SharePoint Excel downloaded!', 'ok');
     } catch (err) { toast('Excel export failed: ' + err.message, 'err'); }
   }
 
-  async function runMonthlyPdfExport() {
+  async function runDocumentExport(format, scopeOverride, assetTagOverride) {
+    var scope = scopeOverride || document.getElementById('reportScopeSelect').value || 'MASTER';
+    var monthKey = document.getElementById('reportMonthInput').value || state.selectedMonth;
+    var includeGPS = scope === 'ASSET'
+      ? document.getElementById('passportShowGpsChk').checked
+      : document.getElementById('optIncludeGpsPdf').checked;
+    var action = format === 'docx' ? 'exportWordReport' : 'exportMonthlyPdf';
+
     try {
-      var res = await apiCall('exportMonthlyPdf', {
-        includeGPS: document.getElementById('optIncludeGpsPdf').checked,
-        monthKey: document.getElementById('reportMonthInput').value
+      var res = await apiCall(action, {
+        scope: scope,
+        assetTag: assetTagOverride || '',
+        monthKey: monthKey,
+        includeGPS: includeGPS
       });
       downloadBase64File(res.base64, res.fileName, res.mimeType);
       var box = document.getElementById('pdfDriveLinkBox');
-      box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
-      box.classList.remove('hidden');
-      toast('Lightweight Monthly PDF downloaded!', 'ok');
-    } catch (err) { toast('PDF export failed: ' + err.message, 'err'); }
+      if (box) {
+        box.innerHTML = 'Saved to Drive &amp; Downloaded: <a href="' + esc(res.driveUrl) + '" target="_blank" rel="noopener">' + esc(res.fileName) + '</a>';
+        box.classList.remove('hidden');
+      }
+      toast((format === 'docx' ? 'Word (.docx)' : 'PDF') + ' report generated with full criteria & defects!', 'ok');
+    } catch (err) {
+      toast('Report export failed: ' + err.message, 'err');
+    }
   }
 
   /* ============================ ASSET PASSPORT & QR SCANNER ============================ */
@@ -1281,10 +1593,13 @@ window.ATRApp = (function () {
     var a = state.passportData.asset;
     var hist = state.passportData.history || [];
     var showGps = document.getElementById('passportShowGpsChk').checked;
+    var catQs = state.questions.filter(function (q) { return q.category === a.category && q.active; });
 
     document.getElementById('passportTitle').textContent = 'Asset Passport — ' + a.assetTag;
     document.getElementById('passportSub').textContent = a.category + ' | ' + a.subType + ' | ' + a.location + ' (' + a.floor + ')';
     document.getElementById('passportInspectBtn').onclick = function () { startInspectionForTag(a.assetTag); };
+    document.getElementById('passportPdfBtn').onclick = function () { runDocumentExport('pdf', 'ASSET', a.assetTag); };
+    document.getElementById('passportDocxBtn').onclick = function () { runDocumentExport('docx', 'ASSET', a.assetTag); };
 
     var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     var mMap = state.matrix[a.assetTag] || {};
@@ -1313,6 +1628,11 @@ window.ATRApp = (function () {
           '</div>';
       }).join('');
 
+    var criteriaHtml = '<details class="api-details" style="margin-top:12px;"><summary>Evaluation Criteria Applied to This Asset (' + catQs.length + ' Questions)</summary>' +
+      '<ul style="margin:8px 0 4px 18px;font-size:12px;">' +
+      catQs.map(function (q) { return '<li><b>' + esc(q.label) + '</b>' + (q.isCritical ? ' <span style="color:var(--red)">(CRITICAL)</span>' : '') + '</li>'; }).join('') +
+      '</ul></details>';
+
     document.getElementById('passportBody').innerHTML =
       '<div class="passport-grid"><div style="display:flex;flex-direction:column;gap:5px;font-size:13px;">' +
       '<div><span class="muted">Status:</span> <b style="color:' + (a.lastStatus === 'PASS' ? 'var(--green)' : (a.lastStatus === 'FAIL' ? 'var(--red)' : 'var(--text-muted)')) + '">' + esc(a.lastStatus) + '</b> | <span class="muted">Compliance:</span> <b>' + (a.compliancePct === null ? 'N/A' : a.compliancePct + '%') + '</b> (' + a.passedInspections + '/' + a.totalInspections + ')</div>' +
@@ -1323,7 +1643,8 @@ window.ATRApp = (function () {
       '<div id="passportQrBox" style="display:flex;justify-content:center;"></div>' +
       '<div style="color:#000;font-family:monospace;font-size:10px;font-weight:800;margin-top:4px;">' + esc(a.assetTag) + '</div></div></div>' +
       '<h4 style="color:var(--cyan);font-size:12.5px;margin-bottom:4px;">12-Month Compliance Matrix</h4>' + matrixHtml +
-      '<h4 style="color:var(--cyan);font-size:12.5px;margin:14px 0 8px;">Inspection History (' + hist.length + ')</h4>' + histHtml;
+      criteriaHtml +
+      '<h4 style="color:var(--cyan);font-size:12.5px;margin:14px 0 8px;">Recorded Q&amp;A Inspection History (' + hist.length + ')</h4>' + histHtml;
 
     if (typeof QRCode !== 'undefined') {
       var baseUrl = (state.config.FRONTEND_BASE_URL || (window.location.origin + window.location.pathname)).replace(/\?.*$/, '');
@@ -1368,6 +1689,15 @@ window.ATRApp = (function () {
     var fCat = document.getElementById('qbFilterCat'), prevFCat = fCat.value;
     fCat.innerHTML = optsHtml;
     if (prevFCat) fCat.value = prevFCat;
+
+    var zFilter = document.getElementById('adminLocZoneFilter');
+    if (zFilter) {
+      var prevZ = zFilter.value;
+      var zones = Array.from(new Set(state.locations.map(function (l) { return l.zone || 'General'; }))).sort();
+      zFilter.innerHTML = '<option value="ALL">All Zones</option>' + zones.map(function (z) { return '<option value="' + esc(z) + '">' + esc(z) + '</option>'; }).join('');
+      if (prevZ) zFilter.value = prevZ;
+    }
+
     renderQuestionsAdminList(); renderCategoriesAdminList(); renderLocationsAdminList(); populateSettingsForm();
   }
 
@@ -1414,15 +1744,17 @@ window.ATRApp = (function () {
         if (!c) return;
         document.getElementById('catCode').value = c.code;
         document.getElementById('catName').value = c.name;
-        document.getElementById('catColor').value = c.color || '#00f0ff';
+        document.getElementById('catColor').value = c.color || '#00e5ff';
         document.getElementById('catActive').checked = c.active;
       });
     });
   }
 
   function renderLocationsAdminList() {
+    var zVal = (document.getElementById('adminLocZoneFilter') || {}).value || 'ALL';
+    var list = state.locations.filter(function (l) { return zVal === 'ALL' || (l.zone || 'General') === zVal; });
     var box = document.getElementById('locListContainer');
-    box.innerHTML = state.locations.map(function (l) {
+    box.innerHTML = list.map(function (l) {
       return '<div class="admin-row"><div><b>' + esc(l.name) + '</b><div class="muted">' + esc(l.id) + ' &bull; ' + esc(l.zone) + ' &bull; ' + esc(l.floor) + (l.active ? '' : ' (ARCHIVED)') + '</div></div>' +
         '<button class="btn btn-xs btn-ghost" data-edit-loc="' + esc(l.id) + '">Edit</button></div>';
     }).join('');
@@ -1501,7 +1833,7 @@ window.ATRApp = (function () {
     document.getElementById('loginForm').addEventListener('submit', handleLoginSubmit);
     document.getElementById('menuToggleBtn').addEventListener('click', function () { toggleSidebar(); });
     document.getElementById('sidebarBackdrop').addEventListener('click', function () { toggleSidebar(false); });
-    document.getElementById('brandHomeBtn').addEventListener('click', function () { closeCategoryDrilldown(); switchView('dashboard'); });
+    document.getElementById('brandHomeBtn').addEventListener('click', function () { closeCategoryReport(); switchView('dashboard'); });
 
     document.getElementById('logoutBtn').addEventListener('click', function () { clearSession(); showLogin(); toast('Signed out securely.', 'ok'); });
     document.getElementById('refreshBtn').addEventListener('click', function () { loadBootstrap(); });
@@ -1513,28 +1845,46 @@ window.ATRApp = (function () {
     document.querySelectorAll('.nav-item').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var v = btn.getAttribute('data-view');
-        if (v === 'dashboard') closeCategoryDrilldown();
+        if (v === 'dashboard') closeCategoryReport();
         switchView(v);
       });
     });
 
-    // Dashboard & Drilldown Controls
+    // Dashboard Hero & Master Controls
+    document.getElementById('dashMonthSelect').addEventListener('change', function () {
+      state.selectedMonth = document.getElementById('dashMonthSelect').value;
+      document.getElementById('reportMonthInput').value = state.selectedMonth;
+      renderDashboard();
+      buildOutlookEmailPreview();
+    });
     document.getElementById('dashNewInspectBtn').addEventListener('click', function () { switchView('inspect'); });
     document.getElementById('dashOpenExportBtn').addEventListener('click', function () { switchView('reports'); });
-    document.getElementById('dashViewAllUnitsBtn').addEventListener('click', function () { openCategoryDrilldown('ALL'); });
-    document.getElementById('dashBackToCatsBtn').addEventListener('click', closeCategoryDrilldown);
-    document.getElementById('drillAddAssetBtn').addEventListener('click', function () { openAddAssetForCategory(state.activeDashCategory); });
-    document.getElementById('drillInspectCatBtn').addEventListener('click', function () { startInspectionForCategory(state.activeDashCategory); });
+    document.getElementById('dashOpenFullGisBtn').addEventListener('click', function () { switchView('map'); });
 
-    ['filterSearch', 'filterCategory', 'filterLocation', 'filterStatus'].forEach(function (id) {
-      document.getElementById(id).addEventListener('input', renderAssetCards);
-      document.getElementById(id).addEventListener('change', function () {
-        if (id === 'filterCategory') {
-          state.activeDashCategory = document.getElementById('filterCategory').value;
-          updateDrilldownHeader();
-        }
-        renderAssetCards();
+    // Collapsed Master Report Toggle & Filter Pills
+    document.getElementById('toggleMasterReportBtn').addEventListener('click', toggleMasterReport);
+    document.getElementById('masterFilterPills').querySelectorAll('[data-master-filter]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.masterReportFilter = btn.getAttribute('data-master-filter');
+        document.getElementById('masterFilterPills').querySelectorAll('[data-master-filter]').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        renderMasterSummaryReport();
       });
+    });
+    document.getElementById('dashMasterPdfBtn').addEventListener('click', function () { runDocumentExport('pdf', 'MASTER'); });
+    document.getElementById('dashMasterDocxBtn').addEventListener('click', function () { runDocumentExport('docx', 'MASTER'); });
+    document.getElementById('dashMasterXlsxBtn').addEventListener('click', function () { runExcelExport(true); });
+
+    // Unified Category Report Controls
+    document.getElementById('dashBackToHomeBtn').addEventListener('click', closeCategoryReport);
+    document.getElementById('catReportPdfBtn').addEventListener('click', function () { runDocumentExport('pdf', state.activeCategoryReport); });
+    document.getElementById('catReportDocxBtn').addEventListener('click', function () { runDocumentExport('docx', state.activeCategoryReport); });
+    document.getElementById('catReportAddBtn').addEventListener('click', function () { openAddAssetForCategory(state.activeCategoryReport); });
+    document.getElementById('catReportInspectBtn').addEventListener('click', function () { startInspectionForCategory(state.activeCategoryReport); });
+    ['catRepSearch', 'catRepLocation', 'catRepStatus'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', function () { if (state.activeCategoryReport) renderCategoryReportTable(state.activeCategoryReport); });
+      document.getElementById(id).addEventListener('change', function () { if (state.activeCategoryReport) renderCategoryReportTable(state.activeCategoryReport); });
     });
 
     // Edit Asset Form
@@ -1584,7 +1934,7 @@ window.ATRApp = (function () {
           state.insp.latitude = picked.lat; state.insp.longitude = picked.lng; state.insp.gpsAccuracy = picked.accuracy;
           document.getElementById('inspGpsDisplay').textContent = picked.lat + ', ' + picked.lng + ' (' + picked.accuracy + ')';
           switchView('inspect');
-          toast('Map coordinates attached to inspection!', 'ok');
+          toast('3D Map coordinates attached to inspection!', 'ok');
         });
       }, 250);
     });
@@ -1608,7 +1958,8 @@ window.ATRApp = (function () {
     // Reports & Email
     document.getElementById('exportSharePointXlsxBtn').addEventListener('click', function () { runExcelExport(true); });
     document.getElementById('exportDatedXlsxBtn').addEventListener('click', function () { runExcelExport(false); });
-    document.getElementById('exportMonthlyPdfBtn').addEventListener('click', runMonthlyPdfExport);
+    document.getElementById('exportMonthlyPdfBtn').addEventListener('click', function () { runDocumentExport('pdf'); });
+    document.getElementById('exportMonthlyDocxBtn').addEventListener('click', function () { runDocumentExport('docx'); });
     document.getElementById('optIncludeGpsEmail').addEventListener('change', buildOutlookEmailPreview);
     document.getElementById('reportMonthInput').addEventListener('change', buildOutlookEmailPreview);
     document.getElementById('copyEmailSubjectBtn').addEventListener('click', function () {
@@ -1629,6 +1980,7 @@ window.ATRApp = (function () {
     });
 
     document.getElementById('qbFilterCat').addEventListener('change', renderQuestionsAdminList);
+    document.getElementById('adminLocZoneFilter').addEventListener('change', renderLocationsAdminList);
     document.getElementById('qbResetBtn').addEventListener('click', function () {
       document.getElementById('questionBuilderForm').reset(); document.getElementById('qbId').value = '';
       document.getElementById('qFormTitle').textContent = 'Add / Edit Inspection Question';
@@ -1718,7 +2070,6 @@ window.ATRApp = (function () {
       btn.addEventListener('click', function () { closeModal(btn.getAttribute('data-close-modal')); });
     });
     document.getElementById('passportShowGpsChk').addEventListener('change', renderPassportContent);
-    document.getElementById('passportPrintBtn').addEventListener('click', function () { window.print(); });
     document.getElementById('manualQrGoBtn').addEventListener('click', function () {
       var val = document.getElementById('manualQrInput').value.trim();
       if (!val) return;
@@ -1798,7 +2149,7 @@ window.ATRApp = (function () {
     openPassport: openPassport,
     startInspectionForTag: startInspectionForTag,
     startInspectionForCategory: startInspectionForCategory,
-    openCategoryDrilldown: openCategoryDrilldown,
+    openCategoryReport: openCategoryReport,
     openAddAssetForCategory: openAddAssetForCategory,
     openEditAssetModal: openEditAssetModal,
     openPinOnMap: openPinOnMap

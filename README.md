@@ -1,15 +1,20 @@
-# A-Tracker v1.1.0 — SOS Gaza Security Fixed Assets & GIS Platform
+# A-Tracker v2.0.0 — SOS Gaza 3D Security Fixed Assets Platform
 
-Offline-first Progressive Web Application (PWA) for **SOS Children's Villages Palestine — Gaza** with Dual Theme (Dark Cyber HUD & Light Mode), Category-grouped Dashboard, Interactive GIS Map with Mobile Scroll Guard, No-Code Form Builder, QR Sticker Studio, and clean 5-sheet SharePoint Excel export.
+Modern, lightweight Progressive Web Application (PWA) for **SOS Children's Villages Palestine — Gaza** combining:
+- **Executive Command Dashboard** with category-colored Bar & Doughnut charts and Reporting Month selector.
+- **Real 3D Village GIS Map (`MapLibre GL JS`)** with custom SVG equipment icons (`Fire Extinguisher`, `Alarm`, `Smoke Detector`, `CCTV`) and Evacuation Route drawing.
+- **Unified Category & Master Audit Reports** (PDF, native Word `.docx`, 5-sheet SharePoint `.xlsx`, and Outlook HTML) documenting all **Evaluation Questions / Criteria** and **Active Defects & Remarks**.
+- **No-Code Admin Studio** & **Offline-First Monthly Inspection Queue**.
 
-## Upgrading from v1.0.0 to v1.1.0
+## Upgrading to v2.0.0 (Preserves All Existing Data & Your `/exec` URL)
 
-1. **GitHub Repository:** Upload all frontend files from `A-Tracker-GitHub-Release-v1.1.zip` (keep your `API_URL` in `config.js` or use the saved browser URL) and commit to `main`.
-2. **Google Apps Script Backend:**
-   - Replace `Code.gs` with the updated `backend/Code.gs` and Save (`Ctrl+S`).
-   - Select **`upgradeToV11`** from the toolbar and click **Run** (safely updates existing SD labels to `Standalone Smoke Detector` without touching any inspections).
-   - Click **Deploy → Manage deployments → Edit (pencil icon) → Version: New version → Deploy** (your `/exec` URL stays identical!).
-3. **Hard Refresh Browser:** Press `Ctrl+Shift+R` (or clear cache on phone) so Service Worker updates to `v1.1.0`.
+1. **Google Apps Script (`backend/Code.gs`):**
+   - Replace `Code.gs` with `backend/Code.gs` from this release and Save (`Ctrl+S`).
+   - Select **`upgradeToV20`** from the toolbar and click **Run** (grants Google Docs permission for Word `.docx` reports and creates `07_Word_Reports_DOCX` in Drive).
+   - Click **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**.
+2. **GitHub Pages:**
+   - Upload all frontend files from `A-Tracker-GitHub-Release-v2.0.zip` to your repository root (keep your existing `API_URL` in `config.js`) and commit to `main`.
+   - Reload twice on phone/browser so Service Worker updates to `v2.0.0`.
 
 ---
 *Developed by SOS Safety & Security Officer — Ahmad Abu Jami | 2026*
